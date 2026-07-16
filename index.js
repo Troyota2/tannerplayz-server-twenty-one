@@ -8,7 +8,7 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: "https://tannerplayz.com", methods: ["GET", "POST"] },
-  path: "/tien-len/socket.io"
+  path: "/twenty-one/socket.io"
 });
 
 // --- USERNAME VALIDATION ---
@@ -61,7 +61,7 @@ function logActivity(msg) {
   if (activityLog.length > 50) activityLog.pop();
 }
 
-app.get('/tien-len', (req, res) => {
+app.get('/twenty-one', (req, res) => {
   res.set('Cache-Control', 'no-store');
 
   const rooms = getRooms();
@@ -1004,6 +1004,6 @@ function maskCode(code) {
   return code.slice(0, 2) + "**";
 }
 
-server.listen(3001, () => {
-  console.log('Server running on port 3001');
+server.listen(3002, () => {
+  console.log('Server running on port 3002');
 });
