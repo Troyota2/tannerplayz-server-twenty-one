@@ -1,394 +1,306 @@
-const RANKS = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
-const SUITS = ["spades", "clubs", "diamonds", "hearts"];
-
-function createCard(rank, suit) {
-  const rankIndex = RANKS.indexOf(rank);
-  const suitIndex = SUITS.indexOf(suit);
-  return { rank, suit, value: (rankIndex * 4) + suitIndex };
-}
+const MIN_CARD_VALUE = 1;
+const MAX_CARD_VALUE = 11;
 
 function createDeck() {
   const deck = [];
-  for(const rank of RANKS)
-    for(const suit of SUITS)
-      deck.push(createCard(rank, suit));
+  for (let value = MIN_CARD_VALUE; value <= MAX_CARD_VALUE; value++) {
+    deck.push({ value });
+  }
   return deck;
 }
 
 function shuffleDeck(deck) {
   const newDeck = [...deck];
-  for(let i = newDeck.length - 1; i > 0; i--) {
+  for (let i = newDeck.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [newDeck[i], newDeck[j]] = [newDeck[j], newDeck[i]];
   }
   return newDeck;
 }
 
+const TRUMP_DEFINITIONS = [
+  // Number Cards
+  { id: 'two_card', name: '2-Card', weight: 14 }, // Draws a 2 from the deck. No effect (with a message) if a 2 is already in either player's hand.
+  { id: 'three_card', name: '3-Card', weight: 14 }, // Draws a 3 from the deck. No effect (with a message) if a 3 is already in either player's hand.
+  { id: 'four_card', name: '4-Card', weight: 14 }, // Draws a 4 from the deck. No effect (with a message) if a 4 is already in either player's hand.
+  { id: 'five_card', name: '5-Card', weight: 14 }, // Draws a 5 from the deck. No effect (with a message) if a 5 is already in either player's hand.
+  { id: 'six_card', name: '6-Card', weight: 14 }, // Draws a 6 from the deck. No effect (with a message) if a 6 is already in either player's hand.
+  { id: 'seven_card', name: '7-Card', weight: 14 }, // Draws a 7 from the deck. No effect (with a message) if a 7 is already in either player's hand.
+
+  // Bet Changers
+  { id: 'one_up', name: 'One-Up', weight: 50 }, // Stays on the table. Increases the round's bet by 1. Stacks with other One-Ups/Two-Ups.
+  { id: 'two_up', name: 'Two-Up', weight: 40 }, // Stays on the table. Increases the round's bet by 2. Stacks with other One-Ups/Two-Ups.
+  { id: 'shield', name: 'Shield', weight: 50 }, // Stays on the table. Decreases the round's bet by 1. Stacks with other Shields/Shield+'s.
+  { id: 'shield_plus', name: 'Shield+', weight: 40 }, // Stays on the table. Decreases the round's bet by 2. Stacks with other Shields/Shield+'s.
+  { id: 'bloodshed', name: 'Bloodshed', weight: 40 }, // Stays on the table. Draw 1 trump card, and increases the round's bet by 1.
+
+  // Go For's
+  { id: 'go_for_seventeen', name: 'Go For 17', weight: 30 }, // Stays on the table. Changes the target number to 17. Removing it (or placing another Go For) resets the target to 21.
+  { id: 'go_for_twenty_four', name: 'Go For 24', weight: 30 }, // Stays on the table. Changes the target number to 24. Removing it (or placing another Go For) resets the target to 21.
+  { id: 'go_for_twenty_seven', name: 'Go For 27', weight: 30 }, // Stays on the table. Changes the target number to 27. Removing it (or placing another Go For) resets the target to 21.
+
+  // Hand Editors
+  { id: 'return', name: 'Return', weight: 50 }, // Removes the most recently drawn card from your own hand and places it back randomly in the deck.
+  { id: 'remove', name: 'Remove', weight: 50 }, // Removes the most recently drawn card from your opponent's hand and places it back randomly in the deck.
+  { id: 'exchange', name: 'Exchange', weight: 20 }, // Swaps your most recently drawn card with your opponent's most recently drawn card.
+  { id: 'hush', name: 'Hush', weight: 50 }, // Draws a card from the deck directly into your hand as a hidden card, even from yourself.
+  { id: 'perfect_draw', name: 'Perfect Draw', weight: 50 }, // Draws the best available card that gets you closest to the target without going over. Fails if it would bust you, or if the deck is empty. Never gives a hidden card.
+  { id: 'refresh', name: 'Refresh', weight: 40 }, // Discards your entire hand (including hidden cards) and deals you 2 brand-new cards (1 of them hidden).
+  { id: 'disservice', name: 'Disservice', weight: 20 }, // Forces your opponent to immediately draw a card from the deck. That forced draw cannot trigger a trump card roll.
+
+  // Miscellaneous
+  { id: 'destroy', name: 'Destroy', weight: 20 }, // Destroys the most recently placed trump on the opponent's side of the table. No effect if the opponent has nothing on the table.
+  { id: 'reincarnation', name: 'Reincarnation', weight: 20 }, // Modified: Remove the last trump card you placed on the table. Draw 1 trump card.
+  { id: 'friendship', name: 'Friendship', weight: 30 }, // Modified: You draw 2 trump cards. Your opponent draws 1 trump card.
+  { id: 'bless', name: 'Bless', weight: 15 }, // Stays on the table. If you're about to lose the round (the saw would reach you), you survive instead. No effect if you weren't actually about to lose.
+
+  // New Trump Cards
+  { id: 'charity', name: 'Charity', weight: 30 }, // New: The person who is the closest to losing the game draws 1 trump card.
+  { id: 'even_the_odds', name: 'Even The Odds', weight: 20 }, // New: The person with the lowest total card value draws 1 card.
+  { id: 'spotlight', name: 'Spotlight', weight: 30 }, // New: Highlight the opponent's current highest card.
+  { id: 'lowlight', name: 'Lowlight', weight: 30 }, // New: Highlight the opponent's current lowest card.
+  { id: 'misdeal', name: 'Misdeal', weight: 20 }, // New: If your opponent has a blackjack, all of your opponent's cards are replaced with a new hidden and shown card.
+];
+
+function drawTrump() {
+  const totalWeight = TRUMP_DEFINITIONS.reduce((sum, t) => sum + t.weight, 0);
+  let roll = Math.random() * totalWeight;
+  for (const trump of TRUMP_DEFINITIONS) {
+    if (roll < trump.weight) return { ...trump };
+    roll -= trump.weight;
+  }
+  return { ...TRUMP_DEFINITIONS[0] }; // Fallback
+}
+
 function createPlayer(id, name) {
-  return { id, name, hand: [], passed: false };
-}
-
-function sortHand(hand) {
-  return [...hand].sort((a, b) => a.value - b.value);
-}
-
-function dealCards(players, deck) {
-  const newDeck = shuffleDeck(deck);
-  for(let i = 0; i < newDeck.length; i++)
-    players[i % 4].hand.push(newDeck[i]);
-  players.forEach(player => player.hand = sortHand(player.hand));
-  return players;
-}
-
-function dealAssistedCards(players, deck, assistedPlayerId) {
-  const user = players.find(p => p.id === assistedPlayerId);
-  const userHand = [];
-
-  // Helper: Pull specific card
-  const removeCard = (rank, suit) => {
-    const i = deck.findIndex(c => c.rank === rank && c.suit === suit);
-    return i === -1 ? null : deck.splice(i, 1)[0];
+  return {
+    id,
+    name,
+    hand: [], // Array of { value, hidden }
+    trumps: [],
+    tableTrumps: [],
+    standing: false,
+    hasLoserCard: false,
   };
-
-  // Helper: Pull any card matching a condition
-  const pickAny = (fn) => {
-    const candidates = deck.filter(fn);
-    if (!candidates.length) return null;
-    const card = candidates[Math.floor(Math.random() * candidates.length)];
-    deck.splice(deck.indexOf(card), 1);
-    return card;
-  };
-
-  // 1. GUARANTEE 3 OF SPADES + AN OPENING COMBO
-  // Randomly choose: 50% chance for a 3rd/4th card of rank '3', 50% for a sequence starting with 3
-  const openerChoice = Math.random() > 0.5 ? 'triple' : 'sequence';
-  userHand.push(removeCard('3', 'spades'));
-
-  if (openerChoice === 'triple') {
-    // Give the player a 3-of-a-kind or 4-of-a-kind with that 3
-    const otherThrees = deck.filter(c => c.rank === '3');
-    const countToTake = Math.random() > 0.5 ? 2 : 3; // Triple or Quad
-    for (let i = 0; i < countToTake; i++) {
-      if (otherThrees[i]) userHand.push(removeCard('3', otherThrees[i].suit));
-    }
-  } else {
-    // Give the player a sequence starting with the 3 (e.g., 3-4-5-6)
-    const seqLen = 4 + Math.floor(Math.random() * 3); // 4 to 6 cards long
-    for (let i = 1; i < seqLen; i++) {
-      const card = pickAny(c => c.rank === RANKS[i]);
-      if (card) userHand.push(card);
-    }
-  }
-
-  // 2. GUARANTEE CONTROL CARDS (Two 2s)
-  // This ensures the player can stop any bot attempt to take the lead.
-  for (let i = 0; i < 2; i++) {
-    const two = pickAny(c => c.rank === '2');
-    if (two) userHand.push(two);
-  }
-
-  // 3. FILL REST OF PLAYER HAND WITH HIGH VALUE
-  // We prioritize ranks J through Ace for the remaining slots.
-  while (userHand.length < 13) {
-    const card = pickAny(c => ['A', 'K', 'Q', 'J', '10'].includes(c.rank)) || deck.pop();
-    if (card) userHand.push(card);
-  }
-
-  user.hand = sortHand(userHand.filter(Boolean));
-
-  // 4. DEAL TO BOTS WITH AGGRESSIVE BOMB PREVENTION
-  // Instead of a "do-while" shuffle which can fail, we deal cards 
-  // while checking rank counts to ensure no bot gets a 4-of-a-kind.
-  const shuffledRemaining = shuffleDeck([...deck]);
-  
-  for (let i = 0; i < players.length; i++) {
-    if (players[i].id === assistedPlayerId) continue;
-    
-    const botHand = [];
-    const rankCounts = {};
-
-    for (let j = shuffledRemaining.length - 1; j >= 0; j--) {
-      if (botHand.length >= 13) break;
-      
-      const card = shuffledRemaining[j];
-      const count = rankCounts[card.rank] || 0;
-
-      // Rule: No rank can have 3+ cards in a bot hand (Impossible to form bomb)
-      if (count < 2) {
-        botHand.push(shuffledRemaining.splice(j, 1)[0]);
-        rankCounts[card.rank] = count + 1;
-      }
-    }
-    
-    // Fill remaining (if any) if the rank check was too strict
-    while(botHand.length < 13) {
-      botHand.push(shuffledRemaining.pop());
-    }
-    
-    players[i].hand = sortHand(botHand);
-  }
 }
 
-function findFirstPlayer(players) {
-  return players.find(player =>
-    player.hand.some(card => card.rank === '3' && card.suit === "spades")
-  );
+function getHandValue(player) {
+  return player.hand.reduce((sum, card) => sum + card.value, 0);
 }
 
-function initializeGameState(roomPlayers, isPractice = false, assistedPlayerId = 0) {
-  const playerArray = roomPlayers.map(p => createPlayer(p.id, p.name));
-  
-  if (isPractice) {
-    dealAssistedCards(playerArray, createDeck(), assistedPlayerId);
-  } else {
-    dealCards(playerArray, createDeck());
-  }
+function isBusted(player, targetNumber) {
+  return getHandValue(player) > targetNumber;
+}
 
-  const firstPlayer = findFirstPlayer(playerArray);
-  const otherIds = playerArray.map(p => p.id).filter(id => id !== firstPlayer.id);
-  for (let i = otherIds.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [otherIds[i], otherIds[j]] = [otherIds[j], otherIds[i]];
-  }
-  const turnOrder = [firstPlayer.id, ...otherIds];
+function initializeGameState(player1Info, player2Info, matchConfig) {
+  const deck = shuffleDeck(createDeck());
+  const players = {};
+  players[player1Info.id] = createPlayer(player1Info.id, player1Info.name);
+  players[player2Info.id] = createPlayer(player2Info.id, player2Info.name);
 
-  // Store players as an object keyed by ID instead of an array
-  const playersById = {};
-  for (const p of playerArray) playersById[p.id] = p;
+  const turnOrder = [player1Info.id, player2Info.id];
 
   return {
-    players: playersById,
+    players,
+    deck,
+    targetNumber: 21,
+    bet: 1,
     turnOrder,
     currentPlayerIndex: 0,
-    lastPlayerIndex: 0,
-    currentPlay: null,
-    lastPlays: {},
-    lastSetWinnerId: null,
-    activePlayerCount: 4,
+    lastRoundWinnerId: null,
+    roundNumber: 1,
+    consecutiveStands: 0,
+    matchConfig,
+    killerState: { position: 0 },
     gameOver: false,
-    winner: null
+    winner: null,
   };
 }
 
-function isSingle(cards) { return cards.length === 1; }
-function isPair(cards) { return cards.length === 2 && cards[0].rank === cards[1].rank; }
-function isTriple(cards) { return cards.length === 3 && cards.every(c => c.rank === cards[0].rank); }
+function setInitialBet(game, initialBet) {
+  game.bet = initialBet;
+}
 
-function isSequence(cards) {
-  if (cards.length < 3) return false;
-  if (cards.some(c => c.rank === '2')) return false;
-  const sorted = [...cards].sort((a, b) => a.value - b.value);
-  for (let i = 1; i < sorted.length; i++) {
-    const rankDiff = RANKS.indexOf(sorted[i].rank) - RANKS.indexOf(sorted[i-1].rank);
-    if (rankDiff !== 1) return false;
+function dealTrumpsToPlayer(game, playerId) {
+  const player = game.players[playerId];
+  if (!player) return { success: false, reason: 'invalid_player' };
+  player.trumps.push(drawTrump());
+  player.trumps.push(drawTrump());
+  return { success: true };
+}
+
+function dealHiddenCardToPlayer(game, playerId) {
+  const player = game.players[playerId];
+  if (!player) return { success: false, reason: 'invalid_player' };
+  const card = getNextCard(game);
+  if (card === null) return { success: false, reason: 'no_cards_left' };
+  player.hand.push({ value: card.value, hidden: true });
+  return { success: true, card };
+}
+
+function dealShownCardToPlayer(game, playerId) {
+  const player = game.players[playerId];
+  if (!player) return { success: false, reason: 'invalid_player' };
+  const card = getNextCard(game);
+  if (card === null) return { success: false, reason: 'no_cards_left' };
+  player.hand.push({ value: card.value, hidden: false });
+  return { success: true, card };
+}
+
+function startRound(game) {
+  game.deck = shuffleDeck(createDeck());
+  game.targetNumber = 21;
+  game.consecutiveStands = 0;
+  for (const playerId of game.turnOrder) {
+    const player = game.players[playerId];
+    player.hand = [];
+    player.tableTrumps = [];
+    player.standing = false;
+    player.hasLoserCard = false;
   }
-  return true;
 }
 
-function isFourOfAKind(cards) { return cards.length === 4 && cards.every(c => c.rank === cards[0].rank); }
-
-function isConsecutivePairs(cards) {
-  if (cards.length < 6 || cards.length % 2 !== 0) return false;
-  const sorted = [...cards].sort((a, b) => a.value - b.value);
-  for (let i = 0; i < sorted.length; i += 2)
-    if (sorted[i].rank !== sorted[i + 1].rank) return false;
-  const pairRanks = [];
-  for (let i = 0; i < sorted.length; i += 2) pairRanks.push(sorted[i].rank);
-  for (let i = 1; i < pairRanks.length; i++) {
-    if (RANKS.indexOf(pairRanks[i]) - RANKS.indexOf(pairRanks[i - 1]) !== 1) return false;
-  }
-  return true;
+function getNextCard(game) {
+  if (game.deck.length === 0) return null;
+  return game.deck.pop();
 }
 
-function isThreeConsecutivePairs(cards) {
-  return cards.length === 6 && isConsecutivePairs(cards);
+function determineStartingPlayer(game) {
+  const startingPlayerId = game.lastRoundWinnerId !== null
+    ? game.lastRoundWinnerId
+    : game.turnOrder[Math.floor(Math.random() * 2)];
+  game.currentPlayerIndex = game.turnOrder.indexOf(startingPlayerId);
 }
 
-function isFourPlusConsecutivePairs(cards) {
-  return cards.length >= 8 && isConsecutivePairs(cards);
+function nextTurn(game) {
+  game.currentPlayerIndex = (game.currentPlayerIndex + 1) % 2;
 }
 
-function isBomb(cards) {
-  return isFourOfAKind(cards) || isThreeConsecutivePairs(cards) || isFourPlusConsecutivePairs(cards);
-}
-
-function getBombTier(cards) {
-  if (isFourPlusConsecutivePairs(cards)) return 3;
-  if (isFourOfAKind(cards)) return 2;
-  if (isThreeConsecutivePairs(cards)) return 1;
-  return 0;
-}
-
-function getPlayType(cards) {
-  if (isSingle(cards)) return "single";
-  if (isPair(cards)) return "pair";
-  if (isTriple(cards)) return "triple";
-  if (isSequence(cards)) return "sequence";
-  if (isFourOfAKind(cards)) return "four-of-a-kind";
-  if (isThreeConsecutivePairs(cards)) return "three-consecutive-pairs";
-  if (isFourPlusConsecutivePairs(cards)) return "four-plus-consecutive-pairs";
-  return null;
-}
-
-function getTopCard(cards) {
-  if (!cards || cards.length === 0) return null;
-    return cards.reduce((best, card) => card.value > best.value ? card : best);
-}
-
-function beats(newPlay, currentPlay) {
-  const newType = getPlayType(newPlay);
-  const currentType = getPlayType(currentPlay);
-  if (newType === null) return false;
-
-  const newIsBomb = isBomb(newPlay);
-  const currentIsBomb = isBomb(currentPlay);
-
-  // Non-bomb vs non-bomb
-  if (!newIsBomb && !currentIsBomb) {
-    if (newType !== currentType) return false;
-    if (newType === "sequence" && newPlay.length !== currentPlay.length) return false;
-    return getTopCard(newPlay).value > getTopCard(currentPlay).value;
+function hit(game, playerId) {
+  const player = game.players[playerId];
+  if (game.turnOrder[game.currentPlayerIndex] !== playerId) {
+    return { success: false, reason: 'not_your_turn' };
   }
 
-  // Non-bomb cannot beat a bomb
-  if (!newIsBomb && currentIsBomb) return false;
-
-  // Bomb vs non-bomb: only valid bomb targets
-  if (newIsBomb && !currentIsBomb) {
-    const tier = getBombTier(newPlay);
-    const currentIsSingle2 = isSingle(currentPlay) && currentPlay[0].rank === '2';
-    const currentIsPair2 = isPair(currentPlay) && currentPlay[0].rank === '2';
-    const currentIsTriple2 = isTriple(currentPlay) && currentPlay[0].rank === '2';
-
-    if (tier === 1) return currentIsSingle2;                          // 3 consec pairs beats single 2
-    if (tier === 2) return currentIsSingle2 || currentIsPair2;        // 4-of-a-kind beats single/pair 2
-    if (tier === 3) return currentIsSingle2 || currentIsPair2 || currentIsTriple2; // 4+ consec beats single/pair/triple 2
-    return false;
+  if (isBusted(player, game.targetNumber)) {
+    return { success: false, reason: 'busted' };
   }
 
-  // Bomb vs bomb: higher tier wins; same tier = higher top card wins
-  if (newIsBomb && currentIsBomb) {
-    const newTier = getBombTier(newPlay);
-    const currentTier = getBombTier(currentPlay);
-    if (newTier !== currentTier) return newTier > currentTier;
-    // Same tier: compare top card (also compare length for 4+ consec pairs — longer wins)
-    if (newTier === 3 && newPlay.length !== currentPlay.length) return newPlay.length > currentPlay.length;
-    return getTopCard(newPlay).value > getTopCard(currentPlay).value;
+  const card = getNextCard(game);
+  if (card === null) {
+    return { success: false, reason : 'no_cards_left' };
   }
 
-  return false;
+  player.hand.push({ value: card.value, hidden: false });
+  game.consecutiveStands = 0;
+
+  let trumpDrawn = null;
+  if (Math.random() < 0.25) {
+    trumpDrawn = drawTrump();
+    player.trumps.push(trumpDrawn);
+  }
+
+  nextTurn(game);
+  return { success: true, card, trumpDrawn };
 }
 
-// Helper to get players as array from the object
-function getPlayersArray(game) {
-  return Object.values(game.players);
+function stand(game, playerId) {
+  const player = game.players[playerId];
+  if (game.turnOrder[game.currentPlayerIndex] !== playerId) {
+    return { success: false, reason: 'not_your_turn' };
+  }
+
+  player.standing = true;
+  game.consecutiveStands++;
+  const roundOver = game.consecutiveStands >= 2;
+  nextTurn(game);
+  return { success: true, roundOver };
 }
 
-function nextPlayer(game) {
-  do {
-    game.currentPlayerIndex = (game.currentPlayerIndex + 1) % 4;
-  } while (game.players[game.turnOrder[game.currentPlayerIndex]].passed);
-}
+function resolveRound(game) {
+  const [p1Id, p2Id] = game.turnOrder;
+  const p1 = game.players[p1Id];
+  const p2 = game.players[p2Id];
 
-function checkGameWinner(game) {
-  return getPlayersArray(game).find(player => player.hand.length === 0) || null;
-}
+  let loserId = null; // null means tie
 
-function getSetWinner(game) {
-  const notPassed = getPlayersArray(game).find(player => !player.passed);
-  if (notPassed) return notPassed;
-  return game.players[game.turnOrder[game.lastPlayerIndex]];
-}
-
-function resetSet(game, winner) {
-  getPlayersArray(game).forEach(player => player.passed = false);
-  game.currentPlayerIndex = game.turnOrder.indexOf(winner.id);
-  game.currentPlay = null;
-  game.activePlayerCount = 4;
-}
-
-function playTurn(game, cards) {
-  const currentPlayer = game.players[game.turnOrder[game.currentPlayerIndex]];
-  if(cards === null) {
-    currentPlayer.passed = true;
-    game.activePlayerCount--;
-    if(game.activePlayerCount === 1) {
-      const setWinner = getSetWinner(game);
-      game.lastSetWinnerId = setWinner.id;
-      resetSet(game, setWinner);
+  if (p1.hasLoserCard || p2.hasLoserCard) {
+    if (p1.hasLoserCard && p2.hasLoserCard) {
+      loserId = null;
     } else {
-      nextPlayer(game);
+      loserId = p1.hasLoserCard ? p1Id : p2Id;
     }
-    return true;
+  } else {
+    const p1Busted = isBusted(p1, game.targetNumber);
+    const p2Busted = isBusted(p2, game.targetNumber);
+
+    if (p1Busted !== p2Busted) {
+      loserId = p1Busted ? p1Id : p2Id;
+    } else if (p1Busted && p2Busted) {
+      const p1Value = getHandValue(p1);
+      const p2Value = getHandValue(p2);
+      loserId = p1Value === p2Value ? null : (p1Value > p2Value ? p1Id : p2Id);
+    } else {
+      const p1Value = getHandValue(p1);
+      const p2Value = getHandValue(p2)
+      loserId = p1Value === p2Value ? null : (p1Value > p2Value ? p2Id : p1Id);
+    }
   }
-  if(getPlayType(cards) === null) return false;
-  if(game.currentPlay !== null && !beats(cards, game.currentPlay)) return false;
-  const playedValues = cards.map(card => card.value);
-  currentPlayer.hand = currentPlayer.hand.filter(card => !playedValues.includes(card.value));
-  game.currentPlay = cards;
-  game.lastPlayerIndex = game.currentPlayerIndex;
-  game.lastPlays[currentPlayer.id] = cards;
-  const gameWinner = checkGameWinner(game);
-  if(gameWinner) {
+
+  game.lastRoundWinnerId = loserId === null ? null : (loserId === p1Id ? p2Id : p1Id);
+  game.roundNumber++;
+
+  return { loserId, tie: loserId === null };
+}
+
+function applyKillerResult(game, loserId) {
+  switch (game.matchConfig.killerType) {
+    case 'saw':
+      return applySawResult(game, loserId);
+    default:
+      return applySawResult(game, loserId);
+  }
+}
+
+function applySawResult(game, loserId) {
+  if (loserId === null) {
+    return { matchOver: false, position: game.killerState.position };
+  }
+
+  const direction = loserId === game.turnOrder[0] ? -1: 1;
+  game.killerState.position += direction * game.bet;
+  game.killerState.position = Math.max(-10, Math.min(10, game.killerState.position));
+
+  let matchOver = false;
+  if (game.killerState.position <= -10 || game.killerState.position >= 10) {
+    matchOver = true;
     game.gameOver = true;
-    game.winner = gameWinner;
-    game.lastSetWinnerId = gameWinner.id;
-    return true;
+    game.winner = game.killerState.position <= -10 ? game.turnOrder[1] : game.turnOrder[0];
   }
-  nextPlayer(game);
-  return true;
+
+  return { matchOver, winner: game.winner, position: game.killerState.position };
 }
 
-function validatePlay(game, cards) {
-  const type = getPlayType(cards);
-  const isOpeningMove = game.currentPlay === null && Object.values(game.players).every(p => p.hand.length === 13);
-  
-  // --- 1. COMBO STRUCTURE CHECKS ---
-  if (type === null) {
-    // Check for sequence of 2
-    if (cards.length === 2) {
-      const diff = Math.abs(RANKS.indexOf(cards[0].rank) - RANKS.indexOf(cards[1].rank));
-      if (diff === 1) return "Sequences must be at least 3 cards";
-    }
-    // Check for sequence including a 2
-    if (cards.length >= 3 && cards.some(c => c.rank === '2')) {
-      return "Sequences cannot include 2's";
-    }
-    return "Must be a legal play (See Legal Plays for details)";
-  }
-
-  // --- 2. FORCING THE 3 OF SPADES ---
-  if (isOpeningMove) {
-    const has3Spades = cards.some(c => c.rank === '3' && c.suit === 'spades');
-    if (!has3Spades) return "The first play must include the 3 of Spades";
-  }
-
-  // --- 3. MATCHING & BOMB LOGIC (Using beats) ---
-  if (game.currentPlay !== null) {
-    const currentIsBomb = isBomb(game.currentPlay);
-    const currentIs2 = (isSingle(game.currentPlay) || isPair(game.currentPlay) || isTriple(game.currentPlay)) && game.currentPlay[0].rank === '2';
-
-    if (!beats(cards, game.currentPlay)) {
-      // If they tried to play a bomb but it failed
-      if (isBomb(cards)) {
-        if (!currentIs2 && !currentIsBomb) {
-          return "Bombs can only be played on 2's or weaker bombs";
-        }
-        return "That bomb isn't strong enough for this play";
-      }
-
-      // If they tried to play a normal combo that doesn't match/beat
-      const currentType = getPlayType(game.currentPlay);
-      if (type !== currentType) {
-        if (currentType === 'sequence') return `Must be a sequence of ${game.currentPlay.length}`;
-        return `Must play a ${currentType} to match the table`;
-      }
-      
-      return "Your cards aren't high enough";
-    }
-  }
-
-  return null; // Valid play!
-}
-
-module.exports = { initializeGameState, playTurn, getPlayType, beats, isBomb, isSingle, validatePlay, getTopCard };
+module.exports = {
+  createDeck,
+  shuffleDeck,
+  TRUMP_DEFINITIONS,
+  drawTrump,
+  createPlayer,
+  getHandValue,
+  isBusted,
+  initializeGameState,
+  setInitialBet,
+  dealTrumpsToPlayer,
+  dealHiddenCardToPlayer,
+  dealShownCardToPlayer,
+  startRound,
+  getNextCard,
+  determineStartingPlayer,
+  nextTurn,
+  hit,
+  stand,
+  resolveRound,
+  applyKillerResult,
+  applySawResult,
+};
