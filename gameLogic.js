@@ -20,46 +20,48 @@ function shuffleDeck(deck) {
 
 const TRUMP_DEFINITIONS = [
   // Number Cards
-  { id: 'two_card', name: '2-Card', weight: 14 }, // Draws a 2 from the deck. No effect (with a message) if a 2 is already in either player's hand.
-  { id: 'three_card', name: '3-Card', weight: 14 }, // Draws a 3 from the deck. No effect (with a message) if a 3 is already in either player's hand.
-  { id: 'four_card', name: '4-Card', weight: 14 }, // Draws a 4 from the deck. No effect (with a message) if a 4 is already in either player's hand.
-  { id: 'five_card', name: '5-Card', weight: 14 }, // Draws a 5 from the deck. No effect (with a message) if a 5 is already in either player's hand.
-  { id: 'six_card', name: '6-Card', weight: 14 }, // Draws a 6 from the deck. No effect (with a message) if a 6 is already in either player's hand.
-  { id: 'seven_card', name: '7-Card', weight: 14 }, // Draws a 7 from the deck. No effect (with a message) if a 7 is already in either player's hand.
+  { id: 'two_card', name: '2-Card', weight: 14, description: 'Draws a 2 from the deck. No effect if a 2 is already in play.' },
+  { id: 'three_card', name: '3-Card', weight: 14, description: 'Draws a 3 from the deck. No effect if a 3 is already in play.' },
+  { id: 'four_card', name: '4-Card', weight: 14, description: 'Draws a 4 from the deck. No effect if a 4 is already in play.' },
+  { id: 'five_card', name: '5-Card', weight: 14, description: 'Draws a 5 from the deck. No effect if a 5 is already in play.' },
+  { id: 'six_card', name: '6-Card', weight: 14, description: 'Draws a 6 from the deck. No effect if a 6 is already in play.' },
+  { id: 'seven_card', name: '7-Card', weight: 14, description: 'Draws a 7 from the deck. No effect if a 7 is already in play.' },
 
   // Bet Changers
-  { id: 'one_up', name: 'One-Up', weight: 50 }, // Stays on the table. Increases the round's bet by 1. Stacks with other One-Ups/Two-Ups.
-  { id: 'two_up', name: 'Two-Up', weight: 40 }, // Stays on the table. Increases the round's bet by 2. Stacks with other One-Ups/Two-Ups.
-  { id: 'shield', name: 'Shield', weight: 50 }, // Stays on the table. Decreases the round's bet by 1. Stacks with other Shields/Shield+'s.
-  { id: 'shield_plus', name: 'Shield+', weight: 40 }, // Stays on the table. Decreases the round's bet by 2. Stacks with other Shields/Shield+'s.
-  { id: 'bloodshed', name: 'Bloodshed', weight: 40 }, // Stays on the table. Draw 1 trump card, and increases the round's bet by 1.
+  { id: 'one_up', name: 'One-Up', weight: 50, description: 'Stays on the table and increases the round\'s bet by 1.' },
+  { id: 'two_up', name: 'Two-Up', weight: 40, description: 'Stays on the table and increases the round\'s bet by 2.' },
+  { id: 'shield', name: 'Shield', weight: 50, description: 'Stays on the table and decreases the round\'s bet by 1.' },
+  { id: 'shield_plus', name: 'Shield+', weight: 40, description: 'Stays on the table and decreases the round\'s bet by 2.' },
+  { id: 'bloodshed', name: 'Bloodshed', weight: 40, description: 'Draws 1 trump card immediately, then stays on the table increasing the round\'s bet by 1.' },
 
   // Go For's
-  { id: 'go_for_seventeen', name: 'Go For 17', weight: 30 }, // Stays on the table. Changes the target number to 17. Removing it (or placing another Go For) resets the target to 21.
-  { id: 'go_for_twenty_four', name: 'Go For 24', weight: 30 }, // Stays on the table. Changes the target number to 24. Removing it (or placing another Go For) resets the target to 21.
-  { id: 'go_for_twenty_seven', name: 'Go For 27', weight: 30 }, // Stays on the table. Changes the target number to 27. Removing it (or placing another Go For) resets the target to 21.
+  { id: 'go_for_seventeen', name: 'Go For 17', weight: 30, description: 'Stays on the table and changes the target number to 17. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
+  { id: 'go_for_twenty_four', name: 'Go For 24', weight: 30, description: 'Stays on the table and changes the target number to 24. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
+  { id: 'go_for_twenty_seven', name: 'Go For 27', weight: 30, description: 'Stays on the table and changes the target number to 27. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
 
   // Hand Editors
-  { id: 'return', name: 'Return', weight: 50 }, // Removes the most recently drawn card from your own hand and places it back randomly in the deck.
-  { id: 'remove', name: 'Remove', weight: 50 }, // Removes the most recently drawn card from your opponent's hand and places it back randomly in the deck.
-  { id: 'exchange', name: 'Exchange', weight: 20 }, // Swaps your most recently drawn card with your opponent's most recently drawn card.
-  { id: 'hush', name: 'Hush', weight: 50 }, // Draws a card from the deck directly into your hand as a hidden card, even from yourself.
-  { id: 'perfect_draw', name: 'Perfect Draw', weight: 50 }, // Draws the best available card that gets you closest to the target without going over. Fails if it would bust you, or if the deck is empty. Never gives a hidden card.
-  { id: 'refresh', name: 'Refresh', weight: 40 }, // Discards your entire hand (including hidden cards) and deals you 2 brand-new cards (1 of them hidden).
-  { id: 'disservice', name: 'Disservice', weight: 20 }, // Forces your opponent to immediately draw a card from the deck. That forced draw cannot trigger a trump card roll.
+  { id: 'return', name: 'Return', weight: 50, description: 'Withdraws the most recently drawn card from your own hand and places it back randomly into the deck.' },
+  { id: 'remove', name: 'Remove', weight: 50, description: 'Withdraws the most recently drawn card from your opponent and places it back randomly into the deck.' },
+  { id: 'exchange', name: 'Exchange', weight: 20, description: 'Swaps your most recently drawn card with your opponent\'s most recently drawn card.' },
+  { id: 'hush', name: 'Hush', weight: 50, description: 'Immediately draws the next card from the deck as hidden. Your opponent cannot see the value of this card.' },
+  { id: 'perfect_draw', name: 'Perfect Draw', weight: 50, description: 'Draws the best available card that will get you closest to the target without going over. Fails if no card is low enough.'},
+  { id: 'refresh', name: 'Refresh', weight: 40, description: 'Discards your entire hand and deals you a new one.' },
+  { id: 'disservice', name: 'Disservice', weight: 20, description: 'Forces your opponent to immediately draw the next card from the deck.' },
+  { id: 'misdeal', name: 'Misdeal', weight: 20, description: 'If your opponent\'s hand exactly equals the target number, replace their entire hand with a new one.' },
+  { id: 'mulligan', name: 'Mulligan', weight: 30, description: 'Swaps your most recently drawn hidden card with the card at the top of the deck as hidden. Your opponent cannot see the value of this card.' },
+
+  // Table Trump Removers
+  { id: 'destroy', name: 'Destroy', weight: 20, description: 'Removes the most recently placed trump card on your opponent\'s side of the table.' },
+  { id: 'snatch', name: 'Snatch', weight: 20, description: 'Removes the most recently placed trump card on your opponent\'s side of the table and places it in your inventory.' },
+  { id: 'reincarnation', name: 'Reincarnation', weight: 30, description: 'Removes the most recently played trump card on your side of the table and draws a new trump card. Does not give you a trump card if nothing removed.' },
 
   // Miscellaneous
-  { id: 'destroy', name: 'Destroy', weight: 20 }, // Destroys the most recently placed trump on the opponent's side of the table. No effect if the opponent has nothing on the table.
-  { id: 'reincarnation', name: 'Reincarnation', weight: 20 }, // Modified: Remove the last trump card you placed on the table. Draw 1 trump card.
-  { id: 'friendship', name: 'Friendship', weight: 30 }, // Modified: You draw 2 trump cards. Your opponent draws 1 trump card.
-  { id: 'bless', name: 'Bless', weight: 15 }, // Stays on the table. If you're about to lose the round (the saw would reach you), you survive instead. No effect if you weren't actually about to lose.
-
-  // New Trump Cards
-  { id: 'charity', name: 'Charity', weight: 30 }, // New: The person who is the closest to losing the game draws 1 trump card.
-  { id: 'even_the_odds', name: 'Even The Odds', weight: 20 }, // New: The person with the lowest total card value draws 1 card.
-  { id: 'spotlight', name: 'Spotlight', weight: 30 }, // New: Highlight the opponent's current highest card.
-  { id: 'lowlight', name: 'Lowlight', weight: 30 }, // New: Highlight the opponent's current lowest card.
-  { id: 'misdeal', name: 'Misdeal', weight: 20 }, // New: If your opponent has a blackjack, all of your opponent's cards are replaced with a new hidden and shown card.
+  { id: 'charity', name: 'Charity', weight: 30, description: 'Whoever is the closest to death draws 1 trump card. If tied, both draw 1 trump card.'},
+  { id: 'friendship', name: 'Friendship', weight: 30, description: 'Draws you 2 trump cards and your opponent 1 trump card.' },
+  { id: 'spotlight', name: 'Spotlight', weight: 30, description: 'Highlights the opponent\'s current highest card. This card doesn\'t lose its highlight until the round ends.' },
+  { id: 'lowlight', name: 'Lowlight', weight: 30, description: 'Highlights the opponent\'s current lowest card. This card doesn\'t lose its highlight until the round ends.' },
+  { id: 'underhand', name: 'Underhand', weight: 15, description: 'Stays on the table. At the end of the round, whoever has the lowest hand total draws 1 card. If tied, nothing happens.' },
+  { id: 'bless', name: 'Bless', weight: 15, description: 'Stays on the table. If someone is about to die this round on the killer\'s advance, they will instead be left one away from death.' },
 ];
 
 function drawTrump() {
@@ -105,6 +107,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     deck,
     targetNumber: 21,
     bet: 1,
+    baseBet: 1,
     turnOrder,
     currentPlayerIndex: 0,
     lastRoundWinnerId: null,
@@ -118,6 +121,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
 }
 
 function setInitialBet(game, initialBet) {
+  game.baseBet = initialBet;
   game.bet = initialBet;
 }
 
@@ -134,7 +138,7 @@ function dealHiddenCardToPlayer(game, playerId) {
   if (!player) return { success: false, reason: 'invalid_player' };
   const card = getNextCard(game);
   if (card === null) return { success: false, reason: 'no_cards_left' };
-  player.hand.push({ value: card.value, hidden: true });
+  player.hand.push({ ...card, hidden: true });
   return { success: true, card };
 }
 
@@ -143,8 +147,380 @@ function dealShownCardToPlayer(game, playerId) {
   if (!player) return { success: false, reason: 'invalid_player' };
   const card = getNextCard(game);
   if (card === null) return { success: false, reason: 'no_cards_left' };
-  player.hand.push({ value: card.value, hidden: false });
+  player.hand.push({ ...card, hidden: false });
   return { success: true, card };
+}
+
+function resolveTrump(game, playerId, trump) {
+  switch (trump.id) {
+    case 'two_card': return resolveNumberCardTrump(game, playerId, 2);
+    case 'three_card': return resolveNumberCardTrump(game, playerId, 3);
+    case 'four_card': return resolveNumberCardTrump(game, playerId, 4);
+    case 'five_card': return resolveNumberCardTrump(game, playerId, 5);
+    case 'six_card': return resolveNumberCardTrump(game, playerId, 6);
+    case 'seven_card': return resolveNumberCardTrump(game, playerId, 7);
+    case 'one_up': return resolveBetChangerTrump(game, playerId, trump, 1);
+    case 'two_up': return resolveBetChangerTrump(game, playerId, trump, 2);
+    case 'shield': return resolveBetChangerTrump(game, playerId, trump, -1);
+    case 'shield_plus': return resolveBetChangerTrump(game, playerId, trump, -2);
+    case 'bloodshed': return resolveBloodshedTrump(game, playerId, trump);
+    case 'go_for_seventeen': return resolveGoForTrump(game, playerId, trump, 17);
+    case 'go_for_twenty_four': return resolveGoForTrump(game, playerId, trump, 24);
+    case 'go_for_twenty_seven': return resolveGoForTrump(game, playerId, trump, 27);
+    case 'return': return resolveReturnTrump(game, playerId);
+    case 'remove': return resolveRemoveTrump(game, playerId);
+    case 'exchange': return resolveExchangeTrump(game, playerId);
+    case 'hush': return resolveHushTrump(game, playerId);
+    case 'perfect_draw': return resolvePerfectDrawTrump(game, playerId);
+    case 'refresh': return resolveRefreshTrump(game, playerId);
+    case 'disservice': return resolveDisserviceTrump(game, playerId);
+    case 'misdeal': return resolveMisdealTrump(game, playerId);
+    case 'mulligan': return resolveMulliganTrump(game, playerId);
+    case 'destroy': return resolveDestroyTrump(game, playerId);
+    case 'snatch': return resolveSnatchTrump(game, playerId);
+    case 'reincarnation': return resolveReincarnationTrump(game, playerId);
+    case 'charity': return resolveCharityTrump(game, playerId);
+    case 'friendship': return resolveFriendshipTrump(game, playerId);
+    case 'spotlight': return resolveSpotlightTrump(game, playerId);
+    case 'lowlight': return resolveLowlightTrump(game, playerId);
+    case 'underhand': return resolveUnderhandTrump(game, playerId, trump);
+    case 'bless': return resolveBlessTrump(game, playerId, trump);
+    default:
+      return { success: false, reason: 'not_implemented' };
+  }
+}
+
+function resolveNumberCardTrump(game, playerId, value) {
+  if (valueExistsInEitherHand(game, value)) {
+    return { success: false, reason: 'value_already_in_play' };
+  }
+
+  const card = findAndRemoveCardFromDeck(game, value);
+  if (card === null) {
+    return { success: false, reason: 'no_cards_left' };
+  }
+
+  const player = game.players[playerId];
+  player.hand.push({ ...card, hidden: false });
+  return { success: true, card };
+}
+
+function resolveBetChangerTrump(game, playerId, trump, betDelta) {
+  const player = game.players[playerId];
+  player.tableTrumps.push({ ...trump, betDelta });
+  recalculateBet(game);
+  return { success: true, newBet: game.bet };
+}
+
+function resolveBloodshedTrump(game, playerId, trump) {
+  const player = game.players[playerId];
+  player.tableTrumps.push({ ...trump, betDelta: 1 });
+  recalculateBet(game);
+  const trumpDrawn = drawTrump();
+  player.trumps.push(trumpDrawn);
+  return { success: true, newBet: game.bet, trumpDrawn };
+}
+
+function resolveGoForTrump(game, playerId, trump, targetValue) {
+  removeActiveGoFor(game);
+  const player = game.players[playerId];
+  player.tableTrumps.push({ ...trump, targetValue });
+  recalculateTargetNumber(game);
+  return { success: true, newTargetNumber: game.targetNumber };
+}
+
+function resolveReturnTrump(game, playerId) {
+  const player = game.players[playerId];
+  if (player.hand.length === 0) {
+    return { success: false, reason: 'no_card_to_return' };
+  }
+  const card = player.hand.pop();
+  insertCardAtRandomDeckPosition(game, card);
+  return { success: true, card };
+}
+
+function resolveRemoveTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponent = game.players[opponentId];
+  if (opponent.hand.length === 0) {
+    return { success: false, reason: 'no_card_to_return' };
+  }
+  const card = opponent.hand.pop();
+  insertCardAtRandomDeckPosition(game, card);
+  return { success: true, card, opponentId };
+}
+
+function resolveExchangeTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const player = game.players[playerId];
+  const opponent = game.players[opponentId];
+
+  if (player.hand.length === 0 || opponent.hand.length === 0) {
+    return { success: false, reason: 'nothing_to_exchange' };
+  }
+
+  const playerCard = player.hand[player.hand.length - 1];
+  const opponentCard = opponent.hand[opponent.hand.length - 1];
+
+  player.hand[player.hand.length - 1] = opponentCard;
+  opponent.hand[opponent.hand.length - 1] = playerCard;
+
+  return { success: true, playerCard: opponentCard, opponentCard: playerCard };
+}
+
+function resolveHushTrump(game, playerId) {
+  const card = getNextCard(game);
+  if (card === null) {
+    return { success: false, reason: 'no_cards_left' };
+  }
+  const player = game.players[playerId];
+  player.hand.push({ ...card, hidden: true });
+  return { success: true, card };
+}
+
+function resolvePerfectDrawTrump(game, playerId) {
+  const player = game.players[playerId];
+  const currentValue = getHandValue(player);
+  const room = game.targetNumber - currentValue;
+
+  const candidates = game.deck.filter(card => card.value <= room);
+  if (candidates.length === 0) {
+    return { success: false, reason: room < 0 ? 'already_busted' : 'no_cards_left' };
+  }
+
+  const best = candidates.reduce((a, b) => (b.value > a.value ? b : a));
+  const card = findAndRemoveCardFromDeck(game, best.value);
+  player.hand.push({ ...card, hidden: false });
+  return { success: true, card };
+}
+
+function resolveRefreshTrump(game, playerId) {
+  const player = game.players[playerId];
+  for (const card of player.hand) {
+    insertCardAtRandomDeckPosition(game, card);
+  }
+  player.hand = [];
+
+  const hidden = getNextCard(game);
+  const dealtHidden = hidden !== null;
+  if (dealtHidden) {
+    player.hand.push({ ...hidden, hidden: true });
+  }
+
+  const shown = getNextCard(game);
+  const dealtShown = shown !== null;
+  if (dealtShown) {
+    player.hand.push({ ...shown, hidden: false });
+  }
+
+  return { success: true, dealtHidden, dealtShown };
+}
+
+function resolveDisserviceTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponent = game.players[opponentId];
+  const card = getNextCard(game);
+  if (card === null) {
+    return { success: false, reason: 'no_cards_left' };
+  }
+  opponent.hand.push({ ...card, hidden: false });
+  return { success: true, card, opponentId };
+}
+
+function resolveMisdealTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponent = game.players[opponentId];
+
+  if (getHandValue(opponent) !== game.targetNumber) {
+    return { success: false, reason: 'opponent_not_at_target' };
+  }
+
+  for (const card of opponent.hand) {
+    insertCardAtRandomDeckPosition(game, card);
+  }
+  opponent.hand = [];
+
+  const hidden = getNextCard(game);
+  const dealtHidden = hidden !== null;
+  if (dealtHidden) {
+    opponent.hand.push({ ...hidden, hidden: true });
+  }
+
+  const shown = getNextCard(game);
+  const dealtShown = shown !== null;
+  if (dealtShown) {
+    opponent.hand.push({ ...shown, hidden: false });
+  }
+
+  return { success: true, opponentId, dealtHidden, dealtShown };
+}
+
+function resolveMulliganTrump(game, playerId) {
+  const player = game.players[playerId];
+
+  let handIndex = -1;
+  for (let i = player.hand.length - 1; i >= 0; i--) {
+    if (player.hand[i].hidden) {
+      handIndex = i;
+      break;
+    }
+  }
+  if (handIndex === -1) {
+    return { success: false, reason: 'no_hidden_card' };
+  }
+  if (game.deck.length === 0) {
+    return { success: false, reason: 'no_cards_left' };
+  }
+
+  const oldCard = player.hand[handIndex];
+  const newCard = game.deck.pop();
+
+  player.hand[handIndex] = { ...newCard, hidden: true };
+  game.deck.push({ ...oldCard });
+
+  return { success: true, oldCard, newCard };
+}
+
+function resolveDestroyTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponent = game.players[opponentId];
+  if (opponent.tableTrumps.length === 0) {
+    return { success: false, reason: 'nothing_to_destroy' };
+  }
+  const destroyed = opponent.tableTrumps.pop();
+  recalculateBet(game);
+  recalculateTargetNumber(game);
+  return { success: true, destroyed, opponentId };
+}
+
+function resolveSnatchTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponent = game.players[opponentId];
+  const player = game.players[playerId];
+
+  if (opponent.tableTrumps.length === 0) {
+    return { success: false, reason: 'nothing_to_snatch' };
+  }
+
+  const snatched = opponent.tableTrumps.pop();
+  recalculateBet(game);
+  recalculateTargetNumber(game);
+
+  player.trumps.push(snatched);
+
+  return { success: true, snatched, opponentId };
+}
+
+function resolveReincarnationTrump(game, playerId) {
+  const player = game.players[playerId];
+  let removed = null;
+  let trumpDrawn = null;
+
+  if (player.tableTrumps.length > 0) {
+    removed = player.tableTrumps.pop();
+    recalculateBet(game);
+    recalculateTargetNumber(game);
+    trumpDrawn = drawTrump();
+    player.trumps.push(trumpDrawn);
+  }
+
+  return { success: true, removed, trumpDrawn };
+}
+
+function resolveCharityTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const playerDistance = getDistanceToLoss(game, playerId);
+  const opponentDistance = getDistanceToLoss(game, opponentId);
+
+  const drawnFor = playerDistance === opponentDistance
+    ? [playerId, opponentId]
+    : [playerDistance < opponentDistance ? playerId : opponentId];
+  
+  const drawnTrumps = {};
+  for (const id of drawnFor) {
+    const trumpDrawn = drawTrump();
+    game.players[id].trumps.push(trumpDrawn);
+    drawnTrumps[id] = trumpDrawn;
+  }
+
+  return { success: true, drawnFor, drawnTrumps };
+}
+
+function resolveFriendshipTrump(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const player = game.players[playerId];
+  const opponent = game.players[opponentId];
+
+  const playerDrawn = [drawTrump(), drawTrump()];
+  player.trumps.push(...playerDrawn);
+
+  const opponentDrawn = drawTrump();
+  opponent.trumps.push(opponentDrawn);
+
+  return { success: true, playerDrawn, opponentDrawn };
+}
+
+function resolveHighlightTrump(game, playerId, mode) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponent = game.players[opponentId];
+
+  if (opponent.hand.length === 0) {
+    return { success: false, reason: 'no_cards_to_highlight' };
+  }
+
+  const targetCard = mode === 'highest'
+    ? opponent.hand.reduce((a, b) => (b.value > a.value ? b : a))
+    : opponent.hand.reduce((a, b) => (b.value < a.value ? b : a));
+  
+  targetCard.highlightedBy = playerId;
+
+  return { success: true, opponentId, targetCard };
+}
+
+function resolveSpotlightTrump(game, playerId) {
+  return resolveHighlightTrump(game, playerId, 'highest');
+}
+
+function resolveLowlightTrump(game, playerId) {
+  return resolveHighlightTrump(game, playerId, 'lowest');
+}
+
+function resolveUnderhandTrump(game, playerId, trump) {
+  const player = game.players[playerId];
+  player.tableTrumps.push({ ...trump });
+  return { success: true };
+}
+
+function applyUnderhandEndOfRound(game) {
+  const [p1Id, p2Id] = game.turnOrder;
+  const p1 = game.players[p1Id];
+  const p2 = game.players[p2Id];
+
+  const activeCount = p1.tableTrumps.filter(t => t.id === 'underhand').length
+    + p2.tableTrumps.filter(t => t.id === 'underhand').length;
+
+  const draws = [];
+  for (let i = 0; i < activeCount; i++) {
+    const p1Value = getHandValue(p1);
+    const p2Value = getHandValue(p2);
+
+    if (p1Value === p2Value) continue;
+
+    const targetId = p1Value < p2Value ? p1Id : p2Id;
+    const card = getNextCard(game);
+    if (card === null) continue;
+
+    game.players[targetId].hand.push({ ...card, hidden: false});
+    draws.push({ targetId, card });
+  }
+
+  return draws;
+}
+
+function resolveBlessTrump(game, playerId, trump) {
+  const player = game.players[playerId];
+  player.tableTrumps.push({ ...trump });
+  return { success: true };
 }
 
 function startRound(game) {
@@ -191,7 +567,7 @@ function hit(game, playerId) {
     return { success: false, reason : 'no_cards_left' };
   }
 
-  player.hand.push({ value: card.value, hidden: false });
+  player.hand.push({ ...card, hidden: false });
   game.consecutiveStands = 0;
 
   let trumpDrawn = null;
@@ -217,10 +593,30 @@ function stand(game, playerId) {
   return { success: true, roundOver };
 }
 
+function playTrump(game, playerId, trumpIndex) {
+  if (game.turnOrder[game.currentPlayerIndex] !== playerId) {
+    return { success: false, reason: 'not_your_turn' };
+  }
+
+  const player = game.players[playerId];
+  const trump = player.trumps[trumpIndex];
+  if (!trump) {
+    return { success: false, reason: 'invalid_trump_index' };
+  }
+
+  player.trumps.splice(trumpIndex, 1);
+  const result = resolveTrump(game, playerId, trump);
+  game.consecutiveStands = 0;
+
+  return { success: true, trump, result };
+}
+
 function resolveRound(game) {
   const [p1Id, p2Id] = game.turnOrder;
   const p1 = game.players[p1Id];
   const p2 = game.players[p2Id];
+
+  applyUnderhandEndOfRound(game);
 
   let loserId = null; // null means tie
 
@@ -267,9 +663,20 @@ function applySawResult(game, loserId) {
     return { matchOver: false, position: game.killerState.position };
   }
 
+  const [p1Id, p2Id] = game.turnOrder;
+  const blessed = game.players[p1Id].tableTrumps.some(t => t.id === 'bless')
+    || game.players[p2Id].tableTrumps.some(t => t.id === 'bless');
+
   const direction = loserId === game.turnOrder[0] ? -1: 1;
-  game.killerState.position += direction * game.bet;
-  game.killerState.position = Math.max(-10, Math.min(10, game.killerState.position));
+  const normalPosition = game.killerState.position + direction * game.bet;
+  const wouldBeLethal = normalPosition <= -10 || normalPosition >= 10;
+  const blessSaved = blessed && wouldBeLethal;
+
+  if (blessSaved) {
+    game.killerState.position = direction === -1 ? -9 : 9;
+  } else {
+    game.killerState.position = Math.max(-10, Math.min(10, normalPosition));
+  }
 
   let matchOver = false;
   if (game.killerState.position <= -10 || game.killerState.position >= 10) {
@@ -278,7 +685,82 @@ function applySawResult(game, loserId) {
     game.winner = game.killerState.position <= -10 ? game.turnOrder[1] : game.turnOrder[0];
   }
 
-  return { matchOver, winner: game.winner, position: game.killerState.position };
+  return { matchOver, winner: game.winner, position: game.killerState.position, blessSaved };
+}
+
+function getDistanceToLoss(game, playerId) {
+  switch (game.matchConfig.killerType) {
+    case 'saw':
+      return getSawDistanceToLoss(game, playerId);
+    default:
+      return getSawDistanceToLoss(game, playerId);
+  }
+}
+
+function getSawDistanceToLoss(game, playerId) {
+  const isFirstPlayer = game.turnOrder[0] === playerId;
+  const position = game.killerState.position;
+  return isFirstPlayer ? position + 10 : 10 - position;
+}
+
+function findAndRemoveCardFromDeck(game, value) {
+  const index = game.deck.findIndex(card => card.value === value);
+  if (index === -1) return null;
+  return game.deck.splice(index, 1)[0];
+}
+
+function insertCardAtRandomDeckPosition(game, card) {
+  const index = Math.floor(Math.random() * (game.deck.length + 1));
+  game.deck.splice(index, 0, { ...card });
+}
+
+function valueExistsInEitherHand(game, value) {
+  for (const playerId of game.turnOrder) {
+    const player = game.players[playerId];
+    if (player.hand.some(card => card.value === value)) return true;
+  }
+  return false;
+}
+
+function removeActiveGoFor(game) {
+  for (const playerId of game.turnOrder) {
+    const player = game.players[playerId];
+    const index = player.tableTrumps.findIndex(t => typeof t.targetValue === 'number');
+    if (index !== -1) {
+      return player.tableTrumps.splice(index, 1)[0];
+    }
+  }
+  return null;
+}
+
+function computeBet(game) {
+  let total = game.baseBet;
+  for (const playerId of game.turnOrder) {
+    const player = game.players[playerId];
+    for (const tableTrump of player.tableTrumps) {
+      if (typeof tableTrump.betDelta === 'number') {
+        total += tableTrump.betDelta;
+      }
+    }
+  }
+  return Math.max(0, total);
+}
+
+function recalculateBet(game) {
+  game.bet = computeBet(game);
+}
+
+function computeTargetNumber(game) {
+  for (const playerId of game.turnOrder) {
+    const player = game.players[playerId];
+    const active = player.tableTrumps.find(t => typeof t.targetValue === 'number');
+    if (active) return active.targetValue;
+  }
+  return 21;
+}
+
+function recalculateTargetNumber(game) {
+  game.targetNumber = computeTargetNumber(game);
 }
 
 module.exports = {
@@ -291,11 +773,42 @@ module.exports = {
   isBusted,
   initializeGameState,
   setInitialBet,
+  computeBet,
+  recalculateBet,
+  recalculateTargetNumber,
   dealTrumpsToPlayer,
   dealHiddenCardToPlayer,
   dealShownCardToPlayer,
+  findAndRemoveCardFromDeck,
+  valueExistsInEitherHand,
+  resolveTrump,
+  resolveNumberCardTrump,
+  resolveBetChangerTrump,
+  resolveBloodshedTrump,
+  resolveReturnTrump,
+  resolveRemoveTrump,
+  resolveExchangeTrump,
+  resolveHushTrump,
+  resolvePerfectDrawTrump,
+  resolveRefreshTrump,
+  resolveDisserviceTrump,
+  resolveMisdealTrump,
+  resolveMulliganTrump,
+  resolveDestroyTrump,
+  resolveSnatchTrump,
+  resolveReincarnationTrump,
+  resolveCharityTrump,
+  resolveFriendshipTrump,
+  resolveHighlightTrump,
+  resolveSpotlightTrump,
+  resolveLowlightTrump,
+  resolveUnderhandTrump,
+  applyUnderhandEndOfRound,
+  resolveBlessTrump,
+  playTrump,
   startRound,
   getNextCard,
+  insertCardAtRandomDeckPosition,
   determineStartingPlayer,
   nextTurn,
   hit,
@@ -303,4 +816,5 @@ module.exports = {
   resolveRound,
   applyKillerResult,
   applySawResult,
+  getDistanceToLoss,
 };
