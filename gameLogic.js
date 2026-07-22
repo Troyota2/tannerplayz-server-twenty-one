@@ -1,6 +1,11 @@
 const MIN_CARD_VALUE = 1;
 const MAX_CARD_VALUE = 11;
 
+const SAW_DISTANCE_TO_DEATH = 10;
+const CHAIR_MAX_CHARGES = 16;
+const BOMB_TOTAL_WIRES = 14;
+const BOMB_STRIKES_TO_LOSE = 2;
+
 function createDeck() {
   const deck = [];
   for (let value = MIN_CARD_VALUE; value <= MAX_CARD_VALUE; value++) {
@@ -94,6 +99,21 @@ function isBusted(player, targetNumber) {
   return getHandValue(player) > targetNumber;
 }
 
+function createKillerState(matchConfig, turnOrder) {
+  switch (matchConfig.killerType) {
+    case 'chair':
+      return { charges: { [turnOrder[0]]: 0, [turnOrder[1]]: 0 } };
+    case 'bomb':
+      return {
+        wiresRemaining: { [turnOrder[0]]: BOMB_TOTAL_WIRES, [turnOrder[1]]: BOMB_TOTAL_WIRES },
+        strikes: { [turnOrder[0]]: 0, [turnOrder[1]]: 0 },
+      };
+    case 'saw':
+    default:
+      return { position: 0 };
+  }
+}
+
 function initializeGameState(player1Info, player2Info, matchConfig) {
   const deck = shuffleDeck(createDeck());
   const players = {};
@@ -114,7 +134,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     roundNumber: 1,
     consecutiveStands: 0,
     matchConfig,
-    killerState: { position: 0 },
+    killerState: createKillerState(matchConfig, turnOrder),
     gameOver: false,
     winner: null,
   };
@@ -651,8 +671,11 @@ function resolveRound(game) {
 
 function applyKillerResult(game, loserId) {
   switch (game.matchConfig.killerType) {
+    case 'chair':
+      return applyChairResult(game, loserId);
+    case 'bomb':
+      return applyBombResult(game, loserId);
     case 'saw':
-      return applySawResult(game, loserId);
     default:
       return applySawResult(game, loserId);
   }
@@ -669,29 +692,99 @@ function applySawResult(game, loserId) {
 
   const direction = loserId === game.turnOrder[0] ? -1: 1;
   const normalPosition = game.killerState.position + direction * game.bet;
-  const wouldBeLethal = normalPosition <= -10 || normalPosition >= 10;
+  const wouldBeLethal = normalPosition <= -SAW_DISTANCE_TO_DEATH || normalPosition >= SAW_DISTANCE_TO_DEATH;
   const blessSaved = blessed && wouldBeLethal;
 
   if (blessSaved) {
-    game.killerState.position = direction === -1 ? -9 : 9;
+    game.killerState.position = direction === -1 ? -(SAW_DISTANCE_TO_DEATH - 1) : (SAW_DISTANCE_TO_DEATH - 1);
   } else {
-    game.killerState.position = Math.max(-10, Math.min(10, normalPosition));
+    game.killerState.position = Math.max(-SAW_DISTANCE_TO_DEATH, Math.min(SAW_DISTANCE_TO_DEATH, normalPosition));
   }
 
   let matchOver = false;
-  if (game.killerState.position <= -10 || game.killerState.position >= 10) {
+  if (game.killerState.position <= -SAW_DISTANCE_TO_DEATH || game.killerState.position >= SAW_DISTANCE_TO_DEATH) {
     matchOver = true;
     game.gameOver = true;
-    game.winner = game.killerState.position <= -10 ? game.turnOrder[1] : game.turnOrder[0];
+    game.winner = game.killerState.position <= -SAW_DISTANCE_TO_DEATH ? game.turnOrder[1] : game.turnOrder[0];
   }
 
   return { matchOver, winner: game.winner, position: game.killerState.position, blessSaved };
 }
 
+function applyChairResult(game, loserId) {
+  if (loserId === null) {
+    return { matchOver: false, charges: game.killerState.charges };
+  }
+
+  const [p1Id, p2Id] = game.turnOrder;
+  const blessed = game.players[p1Id].tableTrumps.some(t => t.id === 'bless')
+    || game.players[p2Id].tableTrumps.some(t => t.id === 'bless');
+
+  const currentCharges = game.killerState.charges[loserId];
+  const normalCharges = currentCharges + game.bet;
+  const wouldBeLethal = normalCharges >= CHAIR_MAX_CHARGES;
+  const blessSaved = blessed && wouldBeLethal;
+
+  game.killerState.charges[loserId] = blessSaved
+    ? CHAIR_MAX_CHARGES - 1
+    : Math.min(CHAIR_MAX_CHARGES, normalCharges);
+
+  let matchOver = false;
+  if (game.killerState.charges[loserId] >= CHAIR_MAX_CHARGES) {
+    matchOver = true;
+    game.gameOver = true;
+    game.winner = loserId === p1Id ? p2Id: p1Id;
+  }
+
+  return { matchOver, winner: game.winner, charges: game.killerState.charges, blessSaved };
+}
+
+function applyBombResult(game, loserId) {
+  if (loserId === null) {
+    return { matchOver: false, wiresRemaining: game.killerState.wiresRemaining, strikes: game.killerState.strikes };
+  }
+
+  const [p1Id, p2Id] = game.turnOrder;
+  const blessed = game.players[p1Id].tableTrumps.some(t => t.id === 'bless')
+    || game.players[p2Id].tableTrumps.some(t => t.id === 'bless');
+  
+  const wiresRemaining = game.killerState.wiresRemaining[loserId];
+  let wasBad = false;
+  let blessSaved = false;
+
+  if (wiresRemaining > 0) {
+    const pBad = Math.min(1, game.bet / wiresRemaining);
+    wasBad = Math.random() < pBad;
+    game.killerState.wiresRemaining[loserId] = wiresRemaining - 1;
+
+    if (wasBad) {
+      const normalStrikes = game.killerState.strikes[loserId] + 1;
+      const wouldBeLethal = normalStrikes >= BOMB_STRIKES_TO_LOSE;
+      blessSaved = blessed && wouldBeLethal;
+
+      game.killerState.strikes[loserId] = blessSaved
+        ? BOMB_STRIKES_TO_LOSE - 1
+        : normalStrikes;
+    }
+  }
+
+  let matchOver = false;
+  if (game.killerState.strikes[loserId] >= BOMB_STRIKES_TO_LOSE) {
+    matchOver = true;
+    game.gameOver = true;
+    game.winner = loserId === p1Id ? p2Id : p1Id;
+  }
+
+  return { matchOver, winner: game.winner, wasBad, blessSaved, wiresRemaining: game.killerState.wiresRemaining, strikes: game.killerState.strikes };
+}
+
 function getDistanceToLoss(game, playerId) {
   switch (game.matchConfig.killerType) {
+    case 'chair':
+      return getChairDistanceToLoss(game, playerId);
+    case 'bomb':
+      return getBombDistanceToLoss(game, playerId);
     case 'saw':
-      return getSawDistanceToLoss(game, playerId);
     default:
       return getSawDistanceToLoss(game, playerId);
   }
@@ -700,7 +793,15 @@ function getDistanceToLoss(game, playerId) {
 function getSawDistanceToLoss(game, playerId) {
   const isFirstPlayer = game.turnOrder[0] === playerId;
   const position = game.killerState.position;
-  return isFirstPlayer ? position + 10 : 10 - position;
+  return isFirstPlayer ? position + SAW_DISTANCE_TO_DEATH : SAW_DISTANCE_TO_DEATH - position;
+}
+
+function getChairDistanceToLoss(game, playerId) {
+  return CHAIR_MAX_CHARGES - game.killerState.charges[playerId];
+}
+
+function getBombDistanceToLoss(game, playerId) {
+  return BOMB_STRIKES_TO_LOSE - game.killerState.strikes[playerId];
 }
 
 function findAndRemoveCardFromDeck(game, value) {
@@ -816,5 +917,7 @@ module.exports = {
   resolveRound,
   applyKillerResult,
   applySawResult,
+  applyChairResult,
+  applyBombResult,
   getDistanceToLoss,
 };
