@@ -66,8 +66,28 @@ const TRUMP_DEFINITIONS = [
   { id: 'spotlight', name: 'Spotlight', weight: 30, description: 'Highlights the opponent\'s current highest card. This card doesn\'t lose its highlight until the round ends.' },
   { id: 'lowlight', name: 'Lowlight', weight: 30, description: 'Highlights the opponent\'s current lowest card. This card doesn\'t lose its highlight until the round ends.' },
   { id: 'underhand', name: 'Underhand', weight: 15, description: 'Stays on the table. At the end of the round, whoever has the lowest hand total draws 1 card. If tied, nothing happens.' },
+  { id: 'second_chance', name: 'Second Chance', weight: 15, description: 'Stays on the table. If a hit puts anyone over the target, shuffle that card back into the deck. Only one triggers if there\'s multiple.' },
   { id: 'bless', name: 'Bless', weight: 15, description: 'Stays on the table. If someone is about to die this round on the killer\'s advance, they will instead be left one away from death.' },
 ];
+
+const TRUMP_SYMBOL_POOL = [
+  // Letters
+  'A','B','C','D','E','F','G','H','J','K','L','M',
+  'N','P','Q','R','S','T','U','V','W','X','Y','Z',
+  // Numbers
+  '0','1','2','3','4','5','6','7','8','9',
+  // Symbols
+  '!','@','#','$','%','&','*','+','=','?','~','^',
+];
+
+function generateTrumpSymbolMap() {
+  const shuffledSymbols = shuffleDeck(TRUMP_SYMBOL_POOL);
+  const map = {};
+  TRUMP_DEFINITIONS.forEach((trump, index) => {
+    map[trump.id] = shuffledSymbols[index];
+  });
+  return map;
+}
 
 function drawTrump() {
   const totalWeight = TRUMP_DEFINITIONS.reduce((sum, t) => sum + t.weight, 0);
@@ -77,6 +97,23 @@ function drawTrump() {
     roll -= trump.weight;
   }
   return { ...TRUMP_DEFINITIONS[0] }; // Fallback
+}
+
+function grantTrump(game, playerId, trump) {
+  if (game.matchConfig.gameMode === 'quickdraw') {
+    const result = resolveTrump(game, playerId, trump);
+    return { trump, autoPlayed: true, result };
+  }
+
+  const player = game.players[playerId];
+  player.trumps.push(trump);
+
+  if (game.matchConfig.gameMode === 'mirror') {
+    const opponentId = game.turnOrder.find(id => id !== playerId);
+    game.players[opponentId].trumps.push({ ...trump });
+  }
+
+  return { trump, autoPlayed: false };
 }
 
 function createPlayer(id, name) {
@@ -137,6 +174,8 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     killerState: createKillerState(matchConfig, turnOrder),
     gameOver: false,
     winner: null,
+    trumpSymbolMap: matchConfig.gameMode === 'cipher' ? generateTrumpSymbolMap() : null,
+    revealedTrumpIds: new Set(),
   };
 }
 
@@ -148,9 +187,13 @@ function setInitialBet(game, initialBet) {
 function dealTrumpsToPlayer(game, playerId) {
   const player = game.players[playerId];
   if (!player) return { success: false, reason: 'invalid_player' };
-  player.trumps.push(drawTrump());
-  player.trumps.push(drawTrump());
-  return { success: true };
+
+  const drawCount = game.matchConfig.gameMode === 'quickdraw' ? 1 : 2;
+  const granted = [];
+  for (let i = 0; i < drawCount; i++) {
+    granted.push(grantTrump(game, playerId, drawTrump()));
+  }
+  return { success: true, granted };
 }
 
 function dealHiddenCardToPlayer(game, playerId) {
@@ -169,6 +212,15 @@ function dealShownCardToPlayer(game, playerId) {
   if (card === null) return { success: false, reason: 'no_cards_left' };
   player.hand.push({ ...card, hidden: false });
   return { success: true, card };
+}
+
+function getTrumpDisplayInfo(game, trump) {
+  const isHiddenMode = game.matchConfig.gameMode === 'cipher';
+  const isRevealed = game.revealedTrumpIds.has(trump.id);
+  if (!isHiddenMode || isRevealed) {
+    return { id: trump.id, name: trump.name, description: trump.description };
+  }
+  return { symbol: game.trumpSymbolMap[trump.id] };
 }
 
 function resolveTrump(game, playerId, trump) {
@@ -204,6 +256,7 @@ function resolveTrump(game, playerId, trump) {
     case 'spotlight': return resolveSpotlightTrump(game, playerId);
     case 'lowlight': return resolveLowlightTrump(game, playerId);
     case 'underhand': return resolveUnderhandTrump(game, playerId, trump);
+    case 'second_chance': return resolveSecondChanceTrump(game, playerId, trump);
     case 'bless': return resolveBlessTrump(game, playerId, trump);
     default:
       return { success: false, reason: 'not_implemented' };
@@ -237,8 +290,8 @@ function resolveBloodshedTrump(game, playerId, trump) {
   player.tableTrumps.push({ ...trump, betDelta: 1 });
   recalculateBet(game);
   const trumpDrawn = drawTrump();
-  player.trumps.push(trumpDrawn);
-  return { success: true, newBet: game.bet, trumpDrawn };
+  const trumpGrant = grantTrump(game, playerId, trumpDrawn);
+  return { success: true, newBet: game.bet, trumpDrawn, trumpGrant };
 }
 
 function resolveGoForTrump(game, playerId, trump, targetValue) {
@@ -435,16 +488,17 @@ function resolveReincarnationTrump(game, playerId) {
   const player = game.players[playerId];
   let removed = null;
   let trumpDrawn = null;
+  let trumpGrant = null;
 
   if (player.tableTrumps.length > 0) {
     removed = player.tableTrumps.pop();
     recalculateBet(game);
     recalculateTargetNumber(game);
     trumpDrawn = drawTrump();
-    player.trumps.push(trumpDrawn);
+    trumpGrant = grantTrump(game, playerId, trumpDrawn);
   }
 
-  return { success: true, removed, trumpDrawn };
+  return { success: true, removed, trumpDrawn, trumpGrant };
 }
 
 function resolveCharityTrump(game, playerId) {
@@ -457,27 +511,26 @@ function resolveCharityTrump(game, playerId) {
     : [playerDistance < opponentDistance ? playerId : opponentId];
   
   const drawnTrumps = {};
+  const trumpGrants = {};
   for (const id of drawnFor) {
     const trumpDrawn = drawTrump();
-    game.players[id].trumps.push(trumpDrawn);
+    trumpGrants[id] = grantTrump(game, id, trumpDrawn);
     drawnTrumps[id] = trumpDrawn;
   }
 
-  return { success: true, drawnFor, drawnTrumps };
+  return { success: true, drawnFor, drawnTrumps, trumpGrants };
 }
 
 function resolveFriendshipTrump(game, playerId) {
   const opponentId = game.turnOrder.find(id => id !== playerId);
-  const player = game.players[playerId];
-  const opponent = game.players[opponentId];
 
   const playerDrawn = [drawTrump(), drawTrump()];
-  player.trumps.push(...playerDrawn);
+  const playerGrants = playerDrawn.map(t => grantTrump(game, playerId, t));
 
   const opponentDrawn = drawTrump();
-  opponent.trumps.push(opponentDrawn);
+  const opponentGrant = grantTrump(game, opponentId, opponentDrawn);
 
-  return { success: true, playerDrawn, opponentDrawn };
+  return { success: true, playerDrawn, opponentDrawn, playerGrants, opponentGrant };
 }
 
 function resolveHighlightTrump(game, playerId, mode) {
@@ -537,6 +590,43 @@ function applyUnderhandEndOfRound(game) {
   return draws;
 }
 
+function resolveSecondChanceTrump(game, playerId, trump) {
+  const player = game.players[playerId];
+  player.tableTrumps.push({ ...trump });
+  return { success: true };
+}
+
+function applySecondChance(game, playerId) {
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const player = game.players[playerId];
+  const opponent = game.players[opponentId];
+
+  let ownerId = null;
+  let removeIndex = player.tableTrumps.findIndex(t => t.id === 'second_chance');
+
+  if (removeIndex !== -1) {
+    ownerId = playerId;
+  } else {
+    removeIndex = opponent.tableTrumps.findIndex(t => t.id === 'second_chance');
+    if (removeIndex !== -1) {
+      ownerId = opponentId;
+    }
+  }
+
+  if (ownerId === null) {
+    return { triggered: false, cardReturned: null };
+  }
+
+  const cardReturned = player.hand.length > 0 ? player.hand.pop() : null;
+  if (cardReturned !== null) {
+    insertCardAtRandomDeckPosition(game, cardReturned);
+  }
+
+  game.players[ownerId].tableTrumps.splice(removeIndex, 1);
+
+  return { triggered: true, cardReturned, consumedFrom: ownerId };
+}
+
 function resolveBlessTrump(game, playerId, trump) {
   const player = game.players[playerId];
   player.tableTrumps.push({ ...trump });
@@ -590,14 +680,21 @@ function hit(game, playerId) {
   player.hand.push({ ...card, hidden: false });
   game.consecutiveStands = 0;
 
+  let secondChanceResult = null;
+  if (isBusted(player, game.targetNumber)) {
+    secondChanceResult = applySecondChance(game, playerId);
+  }
+
   let trumpDrawn = null;
-  if (Math.random() < 0.25) {
+  let trumpGrant = null;
+  const trumpChance = game.matchConfig.gameMode === 'quickdraw' ? 0.5 : 0.25;
+  if (Math.random() < trumpChance) {
     trumpDrawn = drawTrump();
-    player.trumps.push(trumpDrawn);
+    trumpGrant = grantTrump(game, playerId, trumpDrawn);
   }
 
   nextTurn(game);
-  return { success: true, card, trumpDrawn };
+  return { success: true, card, trumpDrawn, trumpGrant, secondChanceResult };
 }
 
 function stand(game, playerId) {
@@ -613,6 +710,32 @@ function stand(game, playerId) {
   return { success: true, roundOver };
 }
 
+function guessTotal(game, playerId, guess) {
+  if (game.matchConfig.gameMode !== 'mind_reader') {
+    return { success: false, reason: 'wrong_game_mode' };
+  }
+
+  if (game.turnOrder[game.currentPlayerIndex] !== playerId) {
+    return { success: false, reason: 'not_your_turn' };
+  }
+
+  if (guess <= 0 || guess >= game.targetNumber) {
+    return { success: false, reason: 'invalid_guess' };
+  }
+
+  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const actualTotal = getHandValue(game.players[opponentId]);
+  const correct = guess === actualTotal;
+
+  if (correct) {
+    game.players[opponentId].hasLoserCard = true;
+  } else {
+    game.players[playerId].hasLoserCard = true;
+  }
+
+  return { success: true, correct, actualTotal, opponentId, roundOver: true };
+}
+
 function playTrump(game, playerId, trumpIndex) {
   if (game.turnOrder[game.currentPlayerIndex] !== playerId) {
     return { success: false, reason: 'not_your_turn' };
@@ -626,6 +749,9 @@ function playTrump(game, playerId, trumpIndex) {
 
   player.trumps.splice(trumpIndex, 1);
   const result = resolveTrump(game, playerId, trump);
+  if (game.matchConfig.gameMode === 'cipher') {
+    game.revealedTrumpIds.add(trump.id);
+  }
   game.consecutiveStands = 0;
 
   return { success: true, trump, result };
@@ -756,16 +882,18 @@ function applyBombResult(game, loserId) {
     const pBad = Math.min(1, game.bet / wiresRemaining);
     wasBad = Math.random() < pBad;
     game.killerState.wiresRemaining[loserId] = wiresRemaining - 1;
+  } else {
+    wasBad = true;
+  }
 
-    if (wasBad) {
-      const normalStrikes = game.killerState.strikes[loserId] + 1;
-      const wouldBeLethal = normalStrikes >= BOMB_STRIKES_TO_LOSE;
-      blessSaved = blessed && wouldBeLethal;
+  if (wasBad) {
+    const normalStrikes = game.killerState.strikes[loserId] + 1;
+    const wouldBeLethal = normalStrikes >= BOMB_STRIKES_TO_LOSE;
+    blessSaved = blessed && wouldBeLethal;
 
-      game.killerState.strikes[loserId] = blessSaved
-        ? BOMB_STRIKES_TO_LOSE - 1
-        : normalStrikes;
-    }
+    game.killerState.strikes[loserId] = blessSaved
+      ? BOMB_STRIKES_TO_LOSE - 1
+      : normalStrikes;
   }
 
   let matchOver = false;
@@ -869,6 +997,9 @@ module.exports = {
   shuffleDeck,
   TRUMP_DEFINITIONS,
   drawTrump,
+  grantTrump,
+  generateTrumpSymbolMap,
+  getTrumpDisplayInfo,
   createPlayer,
   getHandValue,
   isBusted,
@@ -905,6 +1036,8 @@ module.exports = {
   resolveLowlightTrump,
   resolveUnderhandTrump,
   applyUnderhandEndOfRound,
+  resolveSecondChanceTrump,
+  applySecondChance,
   resolveBlessTrump,
   playTrump,
   startRound,
@@ -914,6 +1047,7 @@ module.exports = {
   nextTurn,
   hit,
   stand,
+  guessTotal,
   resolveRound,
   applyKillerResult,
   applySawResult,
