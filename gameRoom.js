@@ -1,9 +1,12 @@
-const { initializeGameState, playTurn, validatePlay } = require('./gameLogic');
-const { getBotPlay, getRandomBotName, calculateBestMove } = require('./botLogic');
+const { initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult } = require('./gameLogic');const { getBotPlay, getRandomBotName, calculateBestMove } = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
 
 const rooms = {}; // All active game rooms
+
+const STANDARD_BASE_TIME_MS = 30000;
+const BLITZ_BASE_TIME_MS = 45000;
+const BLITZ_TRUMP_BONUS_MS = 10000;
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -34,6 +37,7 @@ function createRoom(isPublic = false, perfectBotPlays = false, timerEnabled = tr
     timerEnabled: timerEnabled,
     closing: false,
     hardCapTimer: null,
+    blitzTimeRemaining: {},
   };
 
   return rooms[code];
@@ -43,7 +47,7 @@ function joinRoom(code, playerName, socketId, token = null, deviceId = null) {
   const room = rooms[code];
   if (!room) return { error: 'Room not found' };
   if (room.started) return { error: 'Game already started' };
-  if (room.players.length >= 4) return { error: 'Room is full' };
+  if (room.players.length >= 2) return { error: 'Room is full' };
   const existingPlayer = room.players.find(p =>
     (token && p.reconnectToken === token) ||
     (deviceId && p.deviceId === deviceId)
@@ -74,53 +78,121 @@ function joinRoom(code, playerName, socketId, token = null, deviceId = null) {
 
 function findPublicRoom() {
   return Object.values(rooms).find(r =>
-    r.isPublic && !r.started && r.players.length < 4
+    r.isPublic && !r.started && r.players.length < 2
   ) || null;
 }
 
-function startGame(code, isPractice) {
+function startGame(code, gameModes, killerType, isPractice, initialBet = 1) {
   const room = rooms[code];
   if (!room) return { error: 'Room not found' };
-  if (room.players.length !== 4) return { error: 'Need exactly 4 players' };
-  const assistedPlayerId = room.players.find(p => !p.isBot)?.id ?? room.players[0].id;
-  // Pass the full player objects, not just names
-  room.gameState = initializeGameState(room.players, isPractice, assistedPlayerId);
+  if (room.players.length !== 2) return { error: 'Need exactly 2 players' };
+
+  const matchConfig = { gameModes, killerType };
+  const [p1, p2] = room.players;
+
+  room.gameState = initializeGameState(p1, p2, matchConfig);
+  setInitialBet(room.gameState, initialBet);
+  dealRoundStart(room);
+
   room.started = true;
   return { success: true, gameState: room.gameState };
 }
 
-function handlePlay(code, socketId, cards, onStateUpdate) {
+function dealRoundStart(room) {
+  const game = room.gameState;
+  startRound(game);
+  determineStartingPlayer(game);
+
+  const startingPlayerId = game.turnOrder[game.currentPlayerIndex];
+  const otherPlayerId = game.turnOrder.find(id => id !== startingPlayerId);
+  const dealOrder = [startingPlayerId, otherPlayerId];
+
+  game.dealSequence = [];
+  for (const playerId of dealOrder) {
+    dealHiddenCardToPlayer(game, playerId);
+    game.dealSequence.push({ playerId, type: 'hidden' });
+  }
+  for (const playerId of dealOrder) {
+    dealShownCardToPlayer(game, playerId);
+    game.dealSequence.push({ playerId, type: 'shown' });
+  }
+  for (const playerId of dealOrder) {
+    dealTrumpsToPlayer(game, playerId);
+    game.dealSequence.push({ playerId, type: 'trump' });
+  }
+
+  if (game.matchConfig.gameModes.includes('blitz')) {
+    room.blitzTimeRemaining = {
+      [startingPlayerId]: BLITZ_BASE_TIME_MS,
+      [otherPlayerId]: BLITZ_BASE_TIME_MS,
+    };
+  }
+}
+
+function handleHit(code, socketId, onStateUpdate) {
   const room = rooms[code];
   if (!room || !room.gameState) return { error: 'Game not found' };
   
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
   
-  if (room.gameState.turnOrder[room.gameState.currentPlayerIndex] !== player.id) {
-    return { error: 'Not your turn' };
-  }
+  const result = hit(room.gameState, player.id);
+  if (!result.success) return { error: result.reason };
 
-  if (cards !== null) {
-    const validationError = validatePlay(room.gameState, cards);
-    if (validationError) return { error: validationError };
-  } else {
-    if (room.gameState.currentPlay === null) {
-      return { error: "You must lead the round - you cannot pass." };
-    }
-  }
-
-  // Inside handlePlay (Replace the old timer logic with this)
-  const success = playTurn(room.gameState, cards);
-  if (!success) return { error: 'Invalid play logic' };
-
-  // Start the timer for the next person
-  startTurnTimer(code, onStateUpdate); 
-
-  return { success: true, gameState: room.gameState };
+  recordBlitzTimeUsage(room, player.id);
+  startTurnTimer(code, onStateUpdate);
+  return { success: true, gameState: room.gameState, result };
 }
 
-function handlePass(code, socketId, onStateUpdate) {
-  return handlePlay(code, socketId, null, onStateUpdate);
+function handleStand(code, socketId, onStateUpdate) {
+  const room = rooms[code];
+  if (!room || !room.gameState) return { error: 'Game not found' };
+  
+  const player = room.players.find(p => p.socketId === socketId);
+  if (!player) return { error: 'Player not found' };
+  
+  const result = stand(room.gameState, player.id);
+  if (!result.success) return { error: result.reason };
+
+  recordBlitzTimeUsage(room, player.id);
+  const roundEndResult = result.roundOver
+    ? handleRoundEnd(code, onStateUpdate)
+    : (startTurnTimer(code, onStateUpdate), null);
+
+  return { success: true, gameState: room.gameState, result, roundEndResult };
+}
+
+function handleGuessTotal(code, socketId, guess, onStateUpdate) {
+  const room = rooms[code];
+  if (!room || !room.gameState) return { error: 'Game not found' };
+
+  const player = room.players.find(p => p.socketId === socketId);
+  if (!player) return { error: 'Player not found' };
+
+  const result = guessTotal(room.gameState, player.id, guess);
+  if (!result.success) return { error: result.reason };
+
+  const roundEndResult = handleRoundEnd(code, onStateUpdate);
+  return { success: true, gameState: room.gameState, result, roundEndResult };
+}
+
+function handlePlayTrump(code, socketId, trumpIndex, onStateUpdate) {
+  const room = rooms[code];
+  if (!room || !room.gameState) return { error: 'Game not found' };
+
+  const player = room.players.find(p => p.socketId === socketId);
+  if (!player) return { error: 'Player not found' };
+
+  const result = playTrump(room.gameState, player.id, trumpIndex);
+  if (!result.success) return { error: result.reason };
+
+  if (room.gameState.matchConfig.gameModes.includes('blitz')) {
+    recordBlitzTimeUsage(room, player.id);
+    room.blitzTimeRemaining[player.id] += BLITZ_TRUMP_BONUS_MS;
+    startTurnTimer(code, onStateUpdate);
+  }
+
+  return { success: true, gameState: room.gameState, result };
 }
 
 function removePlayer(socketId) {
@@ -274,7 +346,7 @@ function addBot(code) {
   const room = rooms[code];
   if (!room) return { error: 'Room not found' };
   if (room.started) return { error: 'Game already started' };
-  if (room.players.length >= 4) return { error: 'Room is full' };
+  if (room.players.length >= 2) return { error: 'Room is full' };
 
   const usedNames = room.players.map(p => p.name);
   const botName = getRandomBotName(usedNames);
@@ -345,59 +417,26 @@ function triggerBotTurns(code, onStateUpdate) {
     const gs = room.gameState;
     if (!gs || gs.gameOver) return;
 
-    const botPlayer = gs.players[currentPlayerId];
-    
-    // Bots use the core logic to decide
-    let decision = room.perfectBotPlays 
-      ? calculateBestMove(botPlayer.hand, gs.currentPlay).play 
-      : getBotPlay(botPlayer.hand, gs.currentPlay);
+    const decision = room.perfectBotPlays
+      ? calculateBestMove(gs, currentPlayerId)
+      : getBotPlay(gs, currentPlayerId);
 
-    // EMERGENCY CHECK: If it's the first turn and the bot's logic didn't pick the 3 of Spades,
-    // we force it to play the 3 of Spades as a single to prevent the game from freezing.
-    const isFirstTurn = gs.currentPlay === null && Object.values(gs.players).every(p => p.hand.length === 13);
-    if (isFirstTurn && decision) {
-       const has3S = decision.some(c => c.rank === '3' && c.suit === 'spades');
-       if (!has3S) {
-         decision = [botPlayer.hand.find(c => c.rank === '3' && c.suit === 'spades')];
-       }
+    let result = decision.action === 'hit'
+      ? hit(gs, currentPlayerId)
+      : stand(gs, currentPlayerId);
+    
+    if (!result.success) {
+      result = stand(gs, currentPlayerId);
     }
 
-    const success = playTurn(gs, decision);
-    if (!success) playTurn(gs, null); // Force a pass if something went wrong
-    
-    onStateUpdate(code);
-    triggerBotTurns(code, onStateUpdate);
-    startTurnTimer(code, onStateUpdate);
+    if (result.roundOver) {
+      handleRoundEnd(code, onStateUpdate);
+    } else {
+      onStateUpdate(code);
+      startTurnTimer(code, onStateUpdate);
+      triggerBotTurns(code, onStateUpdate);
+    }
   }, 1200);
-}
-
-function getSuggestedPlay(code, playerId) {
-  const room = rooms[code];
-  if (!room || !room.gameState) return { error: 'Game not found' };
-
-  const gs = room.gameState;
-  const playerState = gs.players[playerId];
-
-  if (!playerState) return { error: 'Player not found' };
-
-  const isPlayersTurn =
-    gs.turnOrder[gs.currentPlayerIndex] === playerId;
-
-  if (!isPlayersTurn) {
-    return { error: 'Not your turn' };
-  }
-
-  if (!playerState.hand || playerState.hand.length === 0) {
-    return { success: true, play: null, reason: "Waiting for cards to deal..." };
-  }
-
-  // IMPORTANT: clone hand so bot logic doesn't accidentally mutate anything
-  const handCopy = [...playerState.hand];
-  const currentPlayCopy = gs.currentPlay ? [...gs.currentPlay] : null;
-
-  const suggested = calculateBestMove(handCopy, currentPlayCopy);
-
-  return { success: true, play: suggested.play, reason: suggested.reason };
 }
 
 function startTurnTimer(code, onStateUpdate) {
@@ -421,6 +460,11 @@ function startTurnTimer(code, onStateUpdate) {
 
   room.turnStartTime = Date.now();
 
+  const isBlitz = room.gameState.matchConfig.gameModes.includes('blitz');
+  const duration = isBlitz
+    ? (room.blitzTimeRemaining[activePlayerId] ?? BLITZ_BASE_TIME_MS)
+    : STANDARD_BASE_TIME_MS;
+
   room.turnTimer = setTimeout(() => {
     const r = rooms[code];
     if (!r || !r.gameState || r.gameState.gameOver || r.closing) return;
@@ -436,30 +480,51 @@ function startTurnTimer(code, onStateUpdate) {
 
     const playerState = gs.players[activePlayerId];
 
-    if (!gs.currentPlay || gs.currentPlay.length === 0) {
-      // Must lead — auto-play lowest card
-      if (playerState && playerState.hand.length > 0) {
-        const sortedHand = [...playerState.hand].sort((a, b) => a.value - b.value);
-        playTurn(gs, [sortedHand[0]]);
-      }
-    } else {
-      // Force pass
-      playTurn(gs, null);
-    }
+    playerState.hasLoserCard = true;
+    if (isBlitz) room.blitzTimeRemaining[activePlayerId] = 0;
+    room.lastTimedOutPlayerId = activePlayerId;
 
-    if (onStateUpdate) {
-      room.lastTimedOutPlayerId = activePlayerId; 
-      
-      // 1. Start the timer for the NEXT person FIRST to reset 'turnStartTime'
-      startTurnTimer(code, onStateUpdate); 
-      
-      // 2. NOW broadcast the update so everyone gets the fresh 30s start time
-      onStateUpdate(code); 
-      
-      // 3. Finally handle any bots
+    const result = stand(gs, activePlayerId);
+    if (result.roundOver) {
+      handleRoundEnd(code, onStateUpdate);
+    } else {
+      startTurnTimer(code, onStateUpdate);
+      if (onStateUpdate) onStateUpdate(code);
       triggerBotTurns(code, onStateUpdate);
     }
-  }, 30000);
+  }, duration);
+}
+
+function recordBlitzTimeUsage(room, playerId) {
+  if (!room.gameState.matchConfig.gameModes.includes('blitz')) return;
+  if (!room.turnStartTime) return;
+  const elapsed = Date.now() - room.turnStartTime;
+  room.blitzTimeRemaining[playerId] = Math.max(0, (room.blitzTimeRemaining[playerId] ?? BLITZ_BASE_TIME_MS) - elapsed);
+}
+
+const ROUND_END_DELAY_MS = 3000;
+
+function handleRoundEnd(code, onStateUpdate) {
+  const room = rooms[code];
+  const game = room.gameState;
+
+  const { loserId } = resolveRound(game);
+  const killerResult = applyKillerResult(game, loserId);
+
+  if (onStateUpdate) onStateUpdate(code);
+
+  if (game.gameOver) return { gameOver: true, killerResult };
+
+  room.roundEndTimer = setTimeout(() => {
+    const r = rooms[code];
+    if (!r || !r.gameState || r.gameState.gameOver || r.closing) return;
+    dealRoundStart(r);
+    if (onStateUpdate) onStateUpdate(code);
+    startTurnTimer(code, onStateUpdate)
+    triggerBotTurns(code, onStateUpdate);
+  }, ROUND_END_DELAY_MS);
+
+  return { gameOver: false, killerResult };
 }
 
 function scheduleHardCap(code, emitRoomClosed) {
@@ -475,4 +540,4 @@ function scheduleHardCap(code, emitRoomClosed) {
   }, GAME_HARD_CAP_MS);
 }
 
-module.exports = { createRoom, joinRoom, findPublicRoom, startGame, handlePlay, handlePass, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, getSuggestedPlay, startTurnTimer, scheduleHardCap };
+module.exports = { createRoom, joinRoom, findPublicRoom, startGame, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap };

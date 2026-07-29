@@ -99,21 +99,28 @@ function drawTrump() {
   return { ...TRUMP_DEFINITIONS[0] }; // Fallback
 }
 
-function grantTrump(game, playerId, trump) {
-  if (game.matchConfig.gameMode === 'quickdraw') {
+function grantTrumpToSinglePlayer(game, playerId, trump, modes) {
+  if (modes.includes('quickdraw')) {
     const result = resolveTrump(game, playerId, trump);
-    return { trump, autoPlayed: true, result };
+    if (modes.includes('cipher')) {
+      game.revealedTrumpIds.add(trump.id);
+    }
+    return { autoPlayed: true, result };
   }
+  game.players[playerId].trumps.push(trump);
+  return { autoPlayed: false };
+}
 
-  const player = game.players[playerId];
-  player.trumps.push(trump);
+function grantTrump(game, playerId, trump) {
+  const modes = game.matchConfig.gameModes;
+  const primary = grantTrumpToSinglePlayer(game, playerId, trump, modes);
 
-  if (game.matchConfig.gameMode === 'mirror') {
+  if (modes.includes('mirror')) {
     const opponentId = game.turnOrder.find(id => id !== playerId);
-    game.players[opponentId].trumps.push({ ...trump });
+    grantTrumpToSinglePlayer(game, opponentId, { ...trump }, modes);
   }
 
-  return { trump, autoPlayed: false };
+  return { trump, autoPlayed: primary.autoPlayed, result: primary.result };
 }
 
 function createPlayer(id, name) {
@@ -174,7 +181,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     killerState: createKillerState(matchConfig, turnOrder),
     gameOver: false,
     winner: null,
-    trumpSymbolMap: matchConfig.gameMode === 'cipher' ? generateTrumpSymbolMap() : null,
+    trumpSymbolMap: matchConfig.gameModes.includes('cipher') ? generateTrumpSymbolMap() : null,
     revealedTrumpIds: new Set(),
   };
 }
@@ -188,7 +195,7 @@ function dealTrumpsToPlayer(game, playerId) {
   const player = game.players[playerId];
   if (!player) return { success: false, reason: 'invalid_player' };
 
-  const drawCount = game.matchConfig.gameMode === 'quickdraw' ? 1 : 2;
+  const drawCount = game.matchConfig.gameModes.includes('quickdraw') ? 1 : 2;
   const granted = [];
   for (let i = 0; i < drawCount; i++) {
     granted.push(grantTrump(game, playerId, drawTrump()));
@@ -215,7 +222,7 @@ function dealShownCardToPlayer(game, playerId) {
 }
 
 function getTrumpDisplayInfo(game, trump) {
-  const isHiddenMode = game.matchConfig.gameMode === 'cipher';
+  const isHiddenMode = game.matchConfig.gameModes.includes('cipher');
   const isRevealed = game.revealedTrumpIds.has(trump.id);
   if (!isHiddenMode || isRevealed) {
     return { id: trump.id, name: trump.name, description: trump.description };
@@ -687,7 +694,7 @@ function hit(game, playerId) {
 
   let trumpDrawn = null;
   let trumpGrant = null;
-  const trumpChance = game.matchConfig.gameMode === 'quickdraw' ? 0.5 : 0.25;
+  const trumpChance = game.matchConfig.gameModes.includes('quickdraw') ? 0.5 : 0.25;
   if (Math.random() < trumpChance) {
     trumpDrawn = drawTrump();
     trumpGrant = grantTrump(game, playerId, trumpDrawn);
@@ -711,7 +718,7 @@ function stand(game, playerId) {
 }
 
 function guessTotal(game, playerId, guess) {
-  if (game.matchConfig.gameMode !== 'mind_reader') {
+  if (!game.matchConfig.gameModes.includes('mind_reader')) {
     return { success: false, reason: 'wrong_game_mode' };
   }
 
@@ -749,7 +756,7 @@ function playTrump(game, playerId, trumpIndex) {
 
   player.trumps.splice(trumpIndex, 1);
   const result = resolveTrump(game, playerId, trump);
-  if (game.matchConfig.gameMode === 'cipher') {
+  if (game.matchConfig.gameModes.includes('cipher')) {
     game.revealedTrumpIds.add(trump.id);
   }
   game.consecutiveStands = 0;
@@ -992,6 +999,14 @@ function recalculateTargetNumber(game) {
   game.targetNumber = computeTargetNumber(game);
 }
 
+function calculateBustProbability(game, playerId) {
+  const player = game.players[playerId];
+  const room = game.targetNumber - getHandValue(player);
+  if (room < 0) return 1;
+  const bustingCards = game.deck.filter(c => c.value > room).length;
+  return game.deck.length === 0 ? 0 : bustingCards / game.deck.length;
+}
+
 module.exports = {
   createDeck,
   shuffleDeck,
@@ -1054,4 +1069,7 @@ module.exports = {
   applyChairResult,
   applyBombResult,
   getDistanceToLoss,
+  calculateBustProbability,
+  MIN_CARD_VALUE,
+  MAX_CARD_VALUE,
 };
