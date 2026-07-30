@@ -1,8 +1,8 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { createRoom, joinRoom, findPublicRoom, startGame, handlePlay, handlePass, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, getSuggestedPlay, startTurnTimer, scheduleHardCap } = require('./gameRoom');
-const { isBomb } = require('./gameLogic');
+const { createRoom, joinRoom, findPublicRoom, startGame, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS } = require('./gameRoom');
+const { stand, getHandValue, getTrumpDisplayInfo } = require('./gameLogic');
 
 const app = express();
 const server = http.createServer(app);
@@ -475,7 +475,7 @@ setInterval(() => {
 
 io.on('connection', (socket) => {
   console.log(`Player connected: ${socket.id}`);
-  socket.on('create_room', ({ playerName, token, deviceId, isPublic, assistMode, isPractice, perfectBotPlays, timerEnabled }) => {
+  socket.on('create_room', ({ playerName, token, deviceId, isPublic, assistMode, isTutorial, perfectBotPlays, timerEnabled }) => {
     const error = isValidUsername(playerName);
     if (error) {
       socket.emit('error', error);
@@ -484,7 +484,7 @@ io.on('connection', (socket) => {
     const actualPerfectBots = !isPublic && !!perfectBotPlays;
     const room = createRoom(!!isPublic, actualPerfectBots, !!timerEnabled);
     room.assistMode = !!assistMode;
-    room.isPractice = !!isPractice;
+    room.isTutorial = !!isTutorial;
     playerName = getUniqueName(playerName, room.players);
     const result = joinRoom(room.code, playerName, socket.id, token, deviceId);
     if (result.error) { socket.emit('error', result.error); return; }
@@ -494,10 +494,10 @@ io.on('connection', (socket) => {
       player: result.player, 
       token: result.player.reconnectToken,
       assistMode: room.assistMode,
-      isPractice: room.isPractice,
+      isTutorial: room.isTutorial,
       perfectBotPlays: room.perfectBotPlays
     });
-    logActivity(`Room ${maskCode(room.code)} created by ${playerName}${room.isPractice ? ' (Practice Mode)' : ''}${actualPerfectBots ? ' (Perfect Bots ON)' : ''}`);
+    logActivity(`Room ${maskCode(room.code)} created by ${playerName}${room.isTutorial ? ' (Practice Mode)' : ''}${actualPerfectBots ? ' (Perfect Bots ON)' : ''}`);
   });
   socket.on('join_room', ({ code, playerName, token, deviceId }) => {
     const error = isValidUsername(playerName);
@@ -630,130 +630,105 @@ io.on('connection', (socket) => {
     logActivity(`${requester.name} promoted ${result.player.name} to host in room ${maskCode(code)}`);
   });
 
-  socket.on('fill_and_start', (code) => {
-    const room = getRoom(code);
+  socket.on('fill_and_start', ({code, gameModes = [], killerType = 'saw', initialBet = 1}) => {
+    const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
     if (!room) return;
     const requester = room.players.find(p => p.socketId === socket.id);
     if (!requester || requester.id !== room.hostId) return;
 
-    if (room.isPractice) {
-      room.assistMode = true;
-    }
+    if (room.players.length !== 1) { socket.emit('error', 'Need exactly 1 player to fill with a bot'); return; }
+    addBot(upperCode);
 
-    const emptySlots = 4 - room.players.length;
-    for (let i = 0; i < emptySlots; i++) addBot(code);
-
-    const result = startGame(code, room.isPractice);
+    const result = startGame(upperCode, gameModes, killerType, room.isTutorial, initialBet);
     if (result.error) { socket.emit('error', result.error); return; }
 
-    scheduleHardCap(code, (roomCode, reason) => {
+    scheduleHardCap(upperCode, (roomCode, reason) => {
       io.to(roomCode).emit('room_closed', { reason });
-      logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
+      logActivity(`Room ${maskCode(roomCode)} closed: session expired`)
     });
 
-    room.players.forEach(player => {
-      if (player.isBot) return;
-      const playerSocket = io.sockets.sockets.get(player.socketId);
-      if (playerSocket) {
-        playerSocket.emit('game_started', {
-          hand: result.gameState.players[player.id].hand,
-          currentPlayerIndex: result.gameState.currentPlayerIndex,
-          turnOrder: result.gameState.turnOrder,
-          timerEnabled: room.timerEnabled,
-          players: room.players.map(p => ({
-            id: p.id,
-            name: p.name,
-            cardCount: result.gameState.players[p.id].hand.length ?? 0,
-            isBot: p.isBot || false,
-            passed: false
-          }))
-        });
-      }
-    });
+    io.to(upperCode).emit('game_started', {
+      matchConfig: result.gameState.matchConfig,
+      targetNumber: result.gameState.targetNumber,
+      bet: result.gameState.bet,
+      turnOrder: result.gameState.turnOrder,
+      timerEnabled: room.timerEnabled,
+      players: room.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
+    })
 
-    triggerBotTurns(code, broadcastGameState);
-    startTurnTimer(code, broadcastGameState);
-    logActivity(`${requester.name} filled ${emptySlots} bot(s) and started room ${maskCode(code)}`);
+    broadcastGameState(upperCode);
+    triggerBotTurns(upperCode, broadcastGameState);
+    startTurnTimer(upperCode, broadcastGameState);
+    logActivity(`${requester.name} filled a bot and started room ${maskCode(upperCode)}`);
   });
 
-  socket.on('start_game', (code) => {
-    const room = getRoom(code.toUpperCase());
-    if(!room) return;
-    const result = startGame(code.toUpperCase(), room.isPractice);
-    if (result.error) { socket.emit('error', result.error); return; }
-
-    scheduleHardCap(code, (roomCode, reason) => {
-      io.to(roomCode).emit('room_closed', { reason });
-      logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
-    });
-
-    room.players.forEach(player => {
-      const playerSocket = io.sockets.sockets.get(player.socketId);
-      if (playerSocket) {
-        playerSocket.emit('game_started', {
-          hand: result.gameState.players[player.id].hand,
-          currentPlayerIndex: result.gameState.currentPlayerIndex,
-          hasStarterCard: result.gameState.players[player.id].hand.some(c => c.rank === '3' && c.suit === 'spades'),
-          turnOrder: result.gameState.turnOrder,
-          timerEnabled: room.timerEnabled,
-          players: room.players.map(p => ({
-            id: p.id,
-            name: p.name,
-            cardCount: result.gameState.players[p.id].hand.length ?? 0,
-            isBot: p.isBot || false,
-            passed: false
-          }))
-        });
-      }
-    });
-    triggerBotTurns(code.toUpperCase(), broadcastGameState);
-    startTurnTimer(code.toUpperCase(), broadcastGameState);
-  });
-
-  socket.on('play_cards', ({ code, cards }) => {
-    const result = handlePlay(code.toUpperCase(), socket.id, cards, broadcastGameState);
-    if (result.error) { socket.emit('error', result.error); return; }
-    broadcastGameState(code.toUpperCase());
-    triggerBotTurns(code.toUpperCase(), broadcastGameState);
-  });
-
-  socket.on('pass_turn', (code) => {
-    const result = handlePass(code.toUpperCase(), socket.id, broadcastGameState);
-    if (result.error) { socket.emit('error', result.error); return; }
-    broadcastGameState(code.toUpperCase());
-    triggerBotTurns(code.toUpperCase(), broadcastGameState);
-  });
-
-  socket.on('set_assist_mode', ({ code, enabled }) => {
-    const room = getRoom(code);
+  socket.on('start_game', ({ code, gameModes = [], killerType = 'saw', initialBet = 1 }) => {
+    const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
     if (!room) return;
-    const player = room.players.find(p => p.socketId === socket.id);
-    if (!player) return;
-    if (player.id !== room.hostId) return;
-    room.assistMode = !!enabled;
-    broadcastGameState(code);
+    const requester = room.players.find(p => p.socketId === socket.id);
+    if (!requester || requester.id !== room.hostId) { socket.emit('error', 'Only the host can start the game'); return; }
+
+    const result = startGame(upperCode, gameModes, killerType, room.isTutorial, initialBet);
+    if (result.error) { socket.emit('error', result.error); return; }
+
+    scheduleHardCap(upperCode, (roomCode, reason) => {
+      io.to(roomCode).emit('room_closed', { reason });
+      logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
+    });
+
+    io.to(upperCode).emit ('game_started', {
+      matchConfig: result.gameState.matchConfig,
+      targetNumber: result.gameState.targetNumber,
+      bet: result.gameState.bet,
+      turnOrder: result.gameState.turnOrder,
+      timerEnabled: room.timerEnabled,
+      players: room.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
+    });
+
+    broadcastGameState(upperCode);
+    triggerBotTurns(upperCode, broadcastGameState);
+    startTurnTimer(upperCode, broadcastGameState);
   });
 
-  socket.on('request_suggestion', ({ code }) => {
-    const room = getRoom(code);
-    if (!room) {
-      socket.emit('suggestion_result', { error: 'Room not found' });
-      return;
+  socket.on('hit', (code) => {
+    const upperCode = code.toUpperCase();
+    const result = handleHit(upperCode, socket.id, broadcastGameState);
+    if (result.error) { socket.emit('error', result.error); return; }
+    broadcastGameState(upperCode);
+    triggerBotTurns(upperCode, broadcastGameState);
+  });
+
+  socket.on('stand', (code) => {
+    const upperCode = code.toUpperCase();
+    const result = handleStand(upperCode, socket.id, broadcastGameState);
+    if (result.error) { socket.emit('error', result.error); return; }
+    broadcastGameState(upperCode);
+    if (!result.result.roundOver) {
+      triggerBotTurns(upperCode, broadcastGameState);
     }
-    const player = room.players.find(p => p.socketId === socket.id);
-    if (!player) {
-      socket.emit('suggestion_result', { error: 'Player not found' });
-      return;
-    }
-    const result = getSuggestedPlay(code, player.id);
-    socket.emit('suggestion_result', result);
+  });
+
+  socket.on('guess_total', ({ code, guess }) => {
+    const upperCode = code.toUpperCase();
+    const result = handleGuessTotal(upperCode, socket.id, guess, broadcastGameState);
+    if (result.error) { socket.emit('error', result.error); return; }
+    broadcastGameState(upperCode);
+  });
+
+  socket.on('play_trump', ({ code, trumpIndex }) => {
+    const upperCode = code.toUpperCase();
+    const result = handlePlayTrump(upperCode, socket.id, trumpIndex, broadcastGameState);
+    if (result.error) { socket.emit('error', result.error); return; }
+    broadcastGameState(upperCode);
   });
 
   socket.on('disconnect', () => {
     const result = disconnectPlayer(socket.id, (code, room) => {
       io.to(code).emit('player_joined', {
         players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
-        hostId: room.hostId
+        hostId: room.hostId,
       });
     });
     if (!result) return;
@@ -765,49 +740,42 @@ io.on('connection', (socket) => {
     logActivity(`${realName} disconnected from room ${maskCode(code)}`);
 
     if (!room.started) {
-      // Already removed and notified by disconnectPlayer's onStateUpdate callback
       return;
     }
 
-    // Notify everyone of the in-game disconnect (shows "Reconnecting..." during game)
     io.to(code).emit('player_joined', {
       players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
-      hostId: room.hostId
+      hostId: room.hostId,
     });
     broadcastGameState(code);
 
-    // Close the room if no humans remain
     const anyHumanConnected = room.players.some(p => !p.isBot && p.isConnected);
     if (!anyHumanConnected) {
       room.cleanupTimer = setTimeout(() => {
         closeRoom(code);
-        logActivity(`Room ${maskCode(code)} closed because all humans disconnected.`);
+        logActivity(`Room ${maskCode(code)} closed because all humans disconnected.`)
       }, 30000);
     }
 
-    // Replace with bot after 30s
+    // Forfeit the match after 30s if they haven't reconnected
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
     player.disconnectTimer = setTimeout(() => {
       const currentRoom = getRoom(code);
-      if (!currentRoom) return;
+      if (!currentRoom || !currentRoom.gameState) return;
       const currentPlayer = currentRoom.players.find(p => p.id === player.id);
       if (!currentPlayer || currentPlayer.isConnected) return;
-      const botResult = replaceWithBot(code, player.id);
-      if (!botResult) return;
+      if (currentRoom.gameState.gameOver) return;
+
+      const opponent = currentRoom.players.find(p => p.id !== player.id);
+      currentRoom.gameState.gameOver = true;
+      currentRoom.gameState.winner = opponent ? opponent.id : null;
+
+      io.to(code).emit('opponent_forfeited', { disconnectedPlayerName: originalNameBeforeBot });
+      logActivity(`${originalNameBeforeBot} forfeited room ${maskCode(code)} after disconnecting`);
       broadcastGameState(code);
-      io.to(code).emit('player_joined', {
-        players: currentRoom.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
-        hostId: currentRoom.hostId
-      });
-      io.to(code).emit('bot_replaced_player', {
-        originalName: originalNameBeforeBot,
-        botName: botResult.player.name
-      });
-      logActivity(`${originalNameBeforeBot} replaced by bot ${botResult.player.name} in room ${maskCode(code)}`);
-      triggerBotTurns(code, broadcastGameState);
     }, 30000);
 
-    // Force pass if it's their turn right now
+    // Give them a LOSER card if it's their turn right now
     if (!room.gameState.gameOver) {
       const isCurrentTurn = room.gameState.turnOrder[room.gameState.currentPlayerIndex] === player.id;
       if (isCurrentTurn) {
@@ -815,20 +783,19 @@ io.on('connection', (socket) => {
           const currentRoom = getRoom(code);
           if (!currentRoom || !currentRoom.gameState || currentRoom.gameState.gameOver) return;
           const currentPlayer = currentRoom.players.find(p => p.id === player.id);
-          if (currentPlayer && !currentPlayer.isConnected) {
-            const { playTurn } = require('./gameLogic');
-            const gs = currentRoom.gameState;
-            if (!gs.currentPlay || gs.currentPlay.length === 0) {
-              // Must lead — play lowest card instead of passing
-              const playerState = gs.players[player.id];
-              if (playerState && playerState.hand.length > 0) {
-                const sortedHand = [...playerState.hand].sort((a, b) => a.value - b.value);
-                playTurn(gs, [sortedHand[0]]);
-              }
-            } else {
-              playTurn(gs, null); // Pass is fine when there's something on the table
-            }
+          if (!currentPlayer || currentPlayer.isConnected) return;
+
+          const gs = currentRoom.gameState;
+          const stillCurrentTurn = gs.turnOrder[gs.currentPlayerIndex] === player.id;
+          if (!stillCurrentTurn) return;
+
+          gs.players[player.id].hasLoserCard = true;
+          const standResult = stand(gs, player.id);
+          if (standResult.roundOver) {
+            handleRoundEnd(code, broadcastGameState);
+          } else {
             broadcastGameState(code);
+            startTurnTimer(code, broadcastGameState);
             triggerBotTurns(code, broadcastGameState);
           }
         }, 5000);
@@ -870,45 +837,40 @@ io.on('connection', (socket) => {
     }
 
     const gs = room.gameState;
-    const currentPlay = gs ? gs.currentPlay : null;
     
     const timerShouldBeActive = connectedHumans >= 2 && room.timerEnabled && gs && !gs.gameOver;
     const activePlayerId = gs ? gs.turnOrder[gs.currentPlayerIndex] : null;
 
+    const isBlitz = gs && gs.matchConfig.gameModes.includes('blitz');
+    const baseDurationMs = isBlitz
+      ? (room.blitzTimeRemaining[activePlayerId] ?? BLITZ_BASE_TIME_MS)
+      : STANDARD_BASE_TIME_MS;
     const turnElapsedMs = (timerShouldBeActive && room.turnStartTime) ? (Date.now() - room.turnStartTime) : 0;
     // Subtract 0.5s buffer so the visual bar reaches 0 slightly before or at the same time the server fires,
     // accounting for socket roundtrip delay and setInterval drift.
-    const turnRemainingSeconds = Math.max(0, 30 - Math.ceil(turnElapsedMs / 1000) - 0.5);
+    const turnRemainingSeconds = Math.max(0, (baseDurationMs - turnElapsedMs) / 1000 - 0.5);
 
     socket.emit('reconnect_success', {
       code,
       playerId: player.id,
       hostId: room.hostId,
-      hand: gs ? gs.players[player.id].hand : null,
+      ...(gs ? buildPlayerView(gs, player.id) : {}),
+      matchConfig: gs ? gs.matchConfig : null,
+      targetNumber: gs ? gs.targetNumber : null,
+      bet: gs ? gs.bet : null,
+      killerState: gs ? gs.killerState : null,
       currentPlayerIndex: gs ? gs.currentPlayerIndex : null,
       turnOrder: gs ? gs.turnOrder : null,
-      currentPlay,
-      lastSetWinnerId: gs ? gs.lastSetWinnerId : null,
-      lastPlays: gs ? gs.lastPlays : {},
-      assistMode: room.assistMode,
-      isPractice: room.isPractice,
-      currentPlayIsBomb: currentPlay && currentPlay.length > 0 ? isBomb(currentPlay) : false,
+      isTutorial: room.isTutorial,
       timerActive: timerShouldBeActive,
       activePlayerId,
       turnRemainingSeconds,
-      players: room.players.map(p => {
-        const playerState = gs && gs.players[p.id];
-        return {
-          id: p.id,
-          name: p.name,
-          status: p.status,
-          isBot: p.isBot || false,
-          passed: playerState ? playerState.passed : false,
-          cardCount: playerState
-            ? playerState.hand.length
-            : (gs && !gs.lastPlays?.[p.id] ? 13 : 0)
-        };
-      }),
+      players: room.players.map(p => ({
+        id: p.id,
+        name: p.name,
+        status: p.status,
+        isBot: p.isBot || false,
+      })),
     });
     io.to(code).emit('player_joined', {
       players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
@@ -928,73 +890,90 @@ io.on('connection', (socket) => {
   });
 });
 
+function maskHand(hand) {
+  return hand.map(card => card.hidden ? { hidden: true } : card);
+}
+
+function buildPlayerView(game, viewerId) {
+  const opponentId = game.turnOrder.find(id => id !== viewerId);
+  const viewer = game.players[viewerId];
+  const opponent = game.players[opponentId];
+
+  return {
+    hand: viewer.hand,
+    opponentHand: maskHand(opponent.hand),
+    handValue: getHandValue(viewer),
+    opponentVisibleValue: opponent.hand.filter(c => !c.hidden).reduce((sum, c) => sum + c.value, 0),
+    opponentHiddenCount: opponent.hand.filter(c => c.hidden).length,
+    trumps: viewer.trumps.map(t => getTrumpDisplayInfo(game, t)),
+    tableTrumps: viewer.tableTrumps.map(t => getTrumpDisplayInfo(game, t)),
+    opponentTableTrumps: opponent.tableTrumps.map(t => getTrumpDisplayInfo(game, t)),
+    standing: viewer.standing,
+    opponentStanding: opponent.standing,
+  };
+}
+
 function broadcastGameState(code) {
   const room = getRoom(code);
   if (!room || !room.gameState) return;
-  const gameState = room.gameState;
-
-  const currentPlay = gameState.currentPlay;
-  const currentPlayIsBomb = currentPlay && currentPlay.length > 0 ? isBomb(currentPlay) : false;
+  const game = room.gameState;
 
   const connectedHumans = room.players.filter(p => !p.isBot && p.isConnected).length;
-  const timerActive = connectedHumans >= 2 && room.timerEnabled && !gameState.gameOver;
+  const timerActive = connectedHumans >= 2 && room.timerEnabled && !game.gameOver;
 
-  const turnElapsedMs = (timerActive && room.turnStartTime)
-    ? (Date.now() - room.turnStartTime)
-    : 0;
+  const activePlayerId = game.turnOrder[game.currentPlayerIndex];
+  const isBlitz = game.matchConfig.gameModes.includes('blitz');
+  const baseDurationMs = isBlitz
+    ? (room.blitzTimeRemaining[activePlayerId] ?? BLITZ_BASE_TIME_MS)
+    : STANDARD_BASE_TIME_MS;
 
-  const turnRemainingSeconds = Math.max(
-    0,
-    30 - Math.ceil(turnElapsedMs / 1000) - 0.5
-  );
+  const turnElapsedMs = (timerActive && room.turnStartTime) ? (Date.now() - room.turnStartTime) : 0;
+  const turnRemainingSeconds = Math.max(0, (baseDurationMs - turnElapsedMs) / 1000 - 0.5);
 
   room.players.forEach(player => {
     if (player.isBot) return;
     const playerSocket = io.sockets.sockets.get(player.socketId);
-    if (playerSocket) {
-      playerSocket.emit('game_update', {
-        hand: gameState.players[player.id].hand,
-        currentPlayerIndex: gameState.currentPlayerIndex,
-        turnOrder: gameState.turnOrder,
-        currentPlay,
-        currentPlayIsBomb,
-        lastPlays: gameState.lastPlays,
-        lastSetWinnerId: gameState.lastSetWinnerId,
-        lastTimedOutPlayerId: room.lastTimedOutPlayerId,
-        timerActive,
-        turnRemainingSeconds,
-        players: room.players.map(p => ({
-          id: p.id,
-          name: p.name,
-          cardCount: gameState.players[p.id].hand.length ?? 0,
-          isBot: p.isBot || false,
-          status: p.status,
-          passed: gameState.players[p.id].passed
-        })),
-        gameOver: gameState.gameOver,
-        winner: gameState.winner ? { 
-          name: room.players.find(p => p.id === gameState.winner.id)?.name || gameState.winner.name, 
-          id: gameState.winner.id 
-        } : null,
-        timerEnabled: room.timerEnabled,
-      });
-    }
+    if (!playerSocket) return;
+
+    playerSocket.emit('game_update', {
+      ...buildPlayerView(game, player.id),
+      matchConfig: game.matchConfig,
+      targetNumber: game.targetNumber,
+      bet: game.bet,
+      killerState: game.killerState,
+      turnOrder: game.turnOrder,
+      currentPlayerIndex: game.currentPlayerIndex,
+      lastTimedOutPlayerId: room.lastTimedOutPlayerId,
+      timerActive,
+      turnRemainingSeconds,
+      players: room.players.map(p => ({
+        id: p.id,
+        name: p.name,
+        isBot: p.isBot || false,
+        status: p.status,
+      })),
+      gameOver: game.gameOver,
+      winner: game.winner ? {
+        id: game.winner,
+        name: room.players.find(p => p.id === game.winner)?.name || null,
+      } : null,
+      timerEnabled: room.timerEnabled,
+    });
     room.lastTimedOutPlayerId = null;
   });
-  if (gameState.gameOver) {
+
+  if (game.gameOver) {
     if (!room.winnerLogged) {
       room.winnerLogged = true;
-      const winnerPlayer = room.players.find(p => p.id === gameState.winner?.id);
-      const winnerName = winnerPlayer?.name || gameState.winner?.name || 'Unknown';
+      const winnerPlayer = room.players.find(p => p.id === game.winner);
+      const winnerName = winnerPlayer?.name || 'Unknown';
       const isBot = winnerPlayer?.isBot ? ' (Bot)' : '';
       logActivity(`🏆 ${winnerName}${isBot} won in room ${maskCode(code)}`);
     }
-    room.players.forEach(p => {
-      p.reconnectToken = null; 
-    });
+    room.players.forEach(p => { p.reconnectToken = null; });
     room.closing = true;
     setTimeout(() => {
-      const socketIds = closeRoom(code);
+      closeRoom(code);
       logActivity(`Room ${maskCode(code)} closed after game over`);
     }, 10 * 1000);
   }
