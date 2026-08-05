@@ -1,4 +1,5 @@
-const { initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult } = require('./gameLogic');const { getBotPlay, getRandomBotName, calculateBestMove } = require('./botLogic');
+const { getOpponentId, initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult } = require('./gameLogic');
+const { getBotPlay, getRandomBotName, calculateBestMove, calculateBestTrumpPlays, getBotTrumpPlays } = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
 
@@ -104,7 +105,7 @@ function dealRoundStart(room) {
   determineStartingPlayer(game);
 
   const startingPlayerId = game.turnOrder[game.currentPlayerIndex];
-  const otherPlayerId = game.turnOrder.find(id => id !== startingPlayerId);
+  const otherPlayerId = getOpponentId(game, startingPlayerId);
   const dealOrder = [startingPlayerId, otherPlayerId];
 
   game.dealSequence = [];
@@ -416,6 +417,12 @@ function triggerBotTurns(code, onStateUpdate) {
   setTimeout(() => {
     const gs = room.gameState;
     if (!gs || gs.gameOver) return;
+
+    if (room.perfectBotPlays) {
+      calculateBestTrumpPlays(gs, currentPlayerId);
+    } else {
+      getBotTrumpPlays(gs, currentPlayerId);
+    }
 
     const decision = room.perfectBotPlays
       ? calculateBestMove(gs, currentPlayerId)

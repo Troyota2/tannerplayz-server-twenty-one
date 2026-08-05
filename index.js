@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const { createRoom, joinRoom, findPublicRoom, startGame, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS } = require('./gameRoom');
-const { stand, getHandValue, getTrumpDisplayInfo } = require('./gameLogic');
+const { getOpponentId, stand, getHandValue, getTrumpDisplayInfo } = require('./gameLogic');
 
 const app = express();
 const server = http.createServer(app);
@@ -895,7 +895,7 @@ function maskHand(hand) {
 }
 
 function buildPlayerView(game, viewerId) {
-  const opponentId = game.turnOrder.find(id => id !== viewerId);
+  const opponentId = getOpponentId(game, viewerId);
   const viewer = game.players[viewerId];
   const opponent = game.players[opponentId];
 

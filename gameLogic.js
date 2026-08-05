@@ -6,6 +6,10 @@ const CHAIR_MAX_CHARGES = 16;
 const BOMB_TOTAL_WIRES = 14;
 const BOMB_STRIKES_TO_LOSE = 2;
 
+function getOpponentId(game, playerId) {
+  return game.turnOrder.find(id => id !== playerId);
+}
+
 function createDeck() {
   const deck = [];
   for (let value = MIN_CARD_VALUE; value <= MAX_CARD_VALUE; value++) {
@@ -116,7 +120,7 @@ function grantTrump(game, playerId, trump) {
   const primary = grantTrumpToSinglePlayer(game, playerId, trump, modes);
 
   if (modes.includes('mirror')) {
-    const opponentId = game.turnOrder.find(id => id !== playerId);
+    const opponentId = getOpponentId(game, playerId);
     grantTrumpToSinglePlayer(game, opponentId, { ...trump }, modes);
   }
 
@@ -320,7 +324,7 @@ function resolveReturnTrump(game, playerId) {
 }
 
 function resolveRemoveTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const opponent = game.players[opponentId];
   if (opponent.hand.length === 0) {
     return { success: false, reason: 'no_card_to_return' };
@@ -331,7 +335,7 @@ function resolveRemoveTrump(game, playerId) {
 }
 
 function resolveExchangeTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const player = game.players[playerId];
   const opponent = game.players[opponentId];
 
@@ -397,7 +401,7 @@ function resolveRefreshTrump(game, playerId) {
 }
 
 function resolveDisserviceTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const opponent = game.players[opponentId];
   const card = getNextCard(game);
   if (card === null) {
@@ -408,7 +412,7 @@ function resolveDisserviceTrump(game, playerId) {
 }
 
 function resolveMisdealTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const opponent = game.players[opponentId];
 
   if (getHandValue(opponent) !== game.targetNumber) {
@@ -462,7 +466,7 @@ function resolveMulliganTrump(game, playerId) {
 }
 
 function resolveDestroyTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const opponent = game.players[opponentId];
   if (opponent.tableTrumps.length === 0) {
     return { success: false, reason: 'nothing_to_destroy' };
@@ -474,7 +478,7 @@ function resolveDestroyTrump(game, playerId) {
 }
 
 function resolveSnatchTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const opponent = game.players[opponentId];
   const player = game.players[playerId];
 
@@ -509,7 +513,7 @@ function resolveReincarnationTrump(game, playerId) {
 }
 
 function resolveCharityTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const playerDistance = getDistanceToLoss(game, playerId);
   const opponentDistance = getDistanceToLoss(game, opponentId);
 
@@ -529,7 +533,7 @@ function resolveCharityTrump(game, playerId) {
 }
 
 function resolveFriendshipTrump(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
 
   const playerDrawn = [drawTrump(), drawTrump()];
   const playerGrants = playerDrawn.map(t => grantTrump(game, playerId, t));
@@ -541,7 +545,7 @@ function resolveFriendshipTrump(game, playerId) {
 }
 
 function resolveHighlightTrump(game, playerId, mode) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const opponent = game.players[opponentId];
 
   if (opponent.hand.length === 0) {
@@ -604,7 +608,7 @@ function resolveSecondChanceTrump(game, playerId, trump) {
 }
 
 function applySecondChance(game, playerId) {
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const player = game.players[playerId];
   const opponent = game.players[opponentId];
 
@@ -730,7 +734,7 @@ function guessTotal(game, playerId, guess) {
     return { success: false, reason: 'invalid_guess' };
   }
 
-  const opponentId = game.turnOrder.find(id => id !== playerId);
+  const opponentId = getOpponentId(game, playerId);
   const actualTotal = getHandValue(game.players[opponentId]);
   const correct = guess === actualTotal;
 
@@ -1008,6 +1012,7 @@ function calculateBustProbability(game, playerId) {
 }
 
 module.exports = {
+  getOpponentId,
   createDeck,
   shuffleDeck,
   TRUMP_DEFINITIONS,
