@@ -364,7 +364,7 @@ app.get('/twenty-one', (req, res) => {
 </head>
 <body>
 <div class="content-wrapper">
-  <h1>Server Status <span style="font-size:1rem;font-weight:700;background:var(--accent-blue);color:#fff;padding:0.25rem 0.75rem;border-radius:999px;vertical-align:middle;letter-spacing:0.01em">Tiến Lên</span></h1>
+  <h1>Server Status <span style="font-size:1rem;font-weight:700;background:var(--accent-blue);color:#fff;padding:0.25rem 0.75rem;border-radius:999px;vertical-align:middle;letter-spacing:0.01em">Twenty One</span></h1>
   <a class="link" href="https://servers.tannerplayz.com" style="margin-bottom:1.5rem;display:inline-block;">Back to Servers</a>
   <p class="subtitle">TannerPlayz is online and accepting connections.</p>
   <button onclick="location.reload()" style="margin-bottom:1.5rem;padding:8px 18px;background:var(--accent-blue);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;">Refresh</button>
@@ -415,19 +415,19 @@ app.get('/twenty-one', (req, res) => {
 
   <div class="game-card">
     <div class="game-card-header">
-      <span class="game-card-title">Tiến Lên</span>
+      <span class="game-card-title">Twenty One</span>
       <span class="game-badge badge-live">Multiplayer</span>
     </div>
     <p class="game-description">
-      Vietnam's national card game — four players race to empty their hand by playing stronger combinations than the last. Fast, strategic, and surprisingly deep once you know the bombs.
+      A blackjack-style duel with a twist — draw cards, put on your poker face, and turn the tables with trump cards that bend the rules in your favor.
     </p>
     <div class="game-tags">
-      <span class="game-tag">4 Players</span>
+      <span class="game-tag">2 Players</span>
       <span class="game-tag">Card Game</span>
       <span class="game-tag">Bot Support</span>
     </div>
     <div class="game-card-footer">
-      <a class="link" href="https://tannerplayz.com/tien-len/">Play now</a>
+      <a class="link" href="https://tannerplayz.com/twenty-one/">Play now</a>
     </div>
   </div>
 
