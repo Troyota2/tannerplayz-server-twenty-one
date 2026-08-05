@@ -10,6 +10,67 @@ const TRUMP_THRESHOLD_JITTER = 5;
 const TRUMP_MISTAKE_CHANCE = 0.1;
 const MAX_TRUMPS_PER_TURN = 10;
 
+const BOT_NAMES = [
+    "LastHandStanding",
+    "DeadMansHand",
+    "HitOrDie",
+    "StayOrDie",
+    "BetYourLife",
+    "NoFoldNoEscape",
+    "TheHouseCollects",
+    "FinalWager",
+    "BustedAndBuried",
+    "WiredToLose",
+    "StrappedToTheChair",
+    "SawToothStakes",
+    "CountdownToBust",
+    "FlatlineFold",
+    "BleedTheBet",
+    "CashOutOrDie",
+    "NoMercyDealer",
+    "TwentyOneToLive",
+    "LethalLimit",
+    "WagerYourBreath",
+    "ForcedToPlay",
+    "ExitIsTheBet",
+    "LastCardLastBreath",
+    "StackedAgainstYou",
+    "ChipsOrChains",
+    "OneMoreHandOnly",
+    "TrapdoorTrump",
+    "MercyIsNotAnOption",
+    "TheGameDecides",
+    "SurvivalStakes",
+    "FacedownFate",
+    "GambleForAir",
+    "AllInOrNothing",
+    "NoSecondDeal",
+    "PlayOrPerish",
+    "TheBetIsBlood",
+];
+
+const BOT_SUFFIXES = [
+    '.ai',
+    '.bot',
+    '.exe',
+    '.sys',
+    '.net',
+    '.cpu',
+    '.io',
+    '.cyn',
+];
+
+function getRandomBotName(usedNames = []) {
+    const lowerUsed = usedNames.map(n => n.toLowerCase());
+    const available = BOT_NAMES.filter(n =>
+        !lowerUsed.includes(n.toLowerCase())
+    );
+    const pool = available.length > 0 ? available : BOT_NAMES;
+    const name = pool[Math.floor(Math.random() * pool.length)];
+    const suffix = BOT_SUFFIXES[Math.floor(Math.random() * BOT_SUFFIXES.length)];
+    return name + suffix;
+}
+
 function getUnseenValues(game, opponentId) {
     const selfId = getOpponentId(game, opponentId);
     const self = game.players[selfId];
@@ -403,4 +464,4 @@ function getBotPlay(game, playerId) {
     return move;
 }
 
-module.exports = { calculateBestMove, getBotPlay, calculateBestTrumpPlays, getBotTrumpPlays };
+module.exports = { calculateBestMove, getBotPlay, calculateBestTrumpPlays, getBotTrumpPlays, getRandomBotName };
