@@ -894,7 +894,7 @@ function maskHand(hand) {
   return hand.map(card => card.hidden ? { hidden: true } : card);
 }
 
-function buildPlayerView(game, viewerId) {
+function buildPlayerView(game, viewerId, revealOpponentHand = false) {
   const opponentId = getOpponentId(game, viewerId);
   const viewer = game.players[viewerId];
   const opponent = game.players[opponentId];
@@ -902,6 +902,7 @@ function buildPlayerView(game, viewerId) {
   return {
     hand: viewer.hand,
     opponentHand: maskHand(opponent.hand),
+    opponentHandRevealed: revealOpponentHand ? opponent.hand : null,
     handValue: getHandValue(viewer),
     opponentVisibleValue: opponent.hand.filter(c => !c.hidden).reduce((sum, c) => sum + c.value, 0),
     opponentHiddenCount: opponent.hand.filter(c => c.hidden).length,
@@ -917,6 +918,8 @@ function broadcastGameState(code) {
   const room = getRoom(code);
   if (!room || !room.gameState) return;
   const game = room.gameState;
+  const roundJustEnded = !!room.roundEndInfo;
+  const justDealt = !!room.justDealt;
 
   const lastTrumpPlays = (game.trumpPlayEvents || []).map(event => ({
     playerId: event.playerId,
@@ -942,7 +945,7 @@ function broadcastGameState(code) {
     if (!playerSocket) return;
 
     playerSocket.emit('game_update', {
-      ...buildPlayerView(game, player.id),
+      ...buildPlayerView(game, player.id, roundJustEnded),
       matchConfig: game.matchConfig,
       targetNumber: game.targetNumber,
       bet: game.bet,
@@ -951,9 +954,11 @@ function broadcastGameState(code) {
       currentPlayerIndex: game.currentPlayerIndex,
       lastTimedOutPlayerId: room.lastTimedOutPlayerId,
       lastTrumpPlays,
+      dealSequence: justDealt ? game.dealSequence : null,
       roundEndInfo: room.roundEndInfo,
       timerActive,
       turnRemainingSeconds,
+      blitzTimeRemaining: isBlitz ? room.blitzTimeRemaining : null,
       players: room.players.map(p => ({
         id: p.id,
         name: p.name,
@@ -967,9 +972,10 @@ function broadcastGameState(code) {
       } : null,
       timerEnabled: room.timerEnabled,
     });
-    });
+  });
   room.lastTimedOutPlayerId = null;
   room.roundEndInfo = null;
+  room.justDealt = false;
 
   if (game.gameOver) {
     if (!room.winnerLogged) {

@@ -130,6 +130,8 @@ function dealRoundStart(room) {
       [otherPlayerId]: BLITZ_BASE_TIME_MS,
     };
   }
+
+  room.justDealt = true;
 }
 
 function handleHit(code, socketId, onStateUpdate) {
@@ -572,7 +574,7 @@ function recordBlitzTimeUsage(room, playerId) {
   room.blitzTimeRemaining[playerId] = Math.max(0, (room.blitzTimeRemaining[playerId] ?? BLITZ_BASE_TIME_MS) - elapsed);
 }
 
-const ROUND_END_DELAY_MS = 4500;
+const ROUND_END_DELAY_MS = 7000;
 
 function handleRoundEnd(code, onStateUpdate) {
   const room = rooms[code];
