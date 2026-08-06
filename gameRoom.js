@@ -132,6 +132,7 @@ function dealRoundStart(room) {
   }
 
   room.justDealt = true;
+  room.pendingDealAnimationDelay = true;
 }
 
 function handleHit(code, socketId, onStateUpdate) {
@@ -413,10 +414,15 @@ function triggerBotTurns(code, onStateUpdate) {
   const room = rooms[code];
   if (!room || !room.gameState || room.gameState.gameOver || room.closing || !rooms[code]) return;
 
+  const useDealDelay = !!room.pendingDealAnimationDelay;
+  room.pendingDealAnimationDelay = false;
+
   const currentPlayerId = room.gameState.turnOrder[room.gameState.currentPlayerIndex];
   const currentPlayer = room.players.find(p => p.id === currentPlayerId);
 
   if (!currentPlayer || !currentPlayer.isBot) return;
+
+  const initialDelay = useDealDelay ? 2700 : 1200;
 
   setTimeout(() => {
     const gs = room.gameState;
@@ -429,7 +435,7 @@ function triggerBotTurns(code, onStateUpdate) {
     }
 
     playNextBotTrump(code, onStateUpdate, currentPlayerId, threshold, 0);
-  }, 1200);
+  }, initialDelay);
 }
 
 function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard) {
@@ -498,9 +504,8 @@ function startTurnTimer(code, onStateUpdate) {
     room.turnTimer = null;
   }
 
-  // Require at least 2 human and timer to be enabled
-  const humanPlayers = room.players.filter(p => !p.isBot && p.isConnected).length;
-  if (humanPlayers < 2 || !room.timerEnabled) return;
+  const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
+  if (availablePlayers < 2 || !room.timerEnabled) return;
 
   // Only run the timer when it's a human's turn
   const activePlayerId = room.gameState.turnOrder[room.gameState.currentPlayerIndex];
@@ -541,8 +546,8 @@ function beginTimerCountdown(code, onStateUpdate, activePlayerId) {
     const r = rooms[code];
     if (!r || !r.gameState || r.gameState.gameOver || r.closing) return;
 
-    const humanPlayersNow = r.players.filter(p => !p.isBot && p.isConnected).length;
-    if (humanPlayersNow < 2 || !r.timerEnabled) return;
+    const availablePlayersNow = r.players.filter(p => p.isBot || p.isConnected).length;
+    if (availablePlayersNow < 2 || !r.timerEnabled) return;
 
     const gs = r.gameState;
     const currentActiveId = gs.turnOrder[gs.currentPlayerIndex];

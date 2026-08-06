@@ -692,6 +692,7 @@ function hit(game, playerId) {
     return { success: false, reason : 'no_cards_left' };
   }
 
+  player.standing = false;
   player.hand.push({ ...card, hidden: false });
   game.consecutiveStands = 0;
 

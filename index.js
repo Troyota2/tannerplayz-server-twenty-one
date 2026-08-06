@@ -828,17 +828,14 @@ io.on('connection', (socket) => {
 
     socket.join(code);
 
-    // Restart timer if we're back to 2+ humans
-    const connectedHumans = room.players.filter(p => !p.isBot && p.isConnected).length;
-    // Only restart the timer if it's not already running (i.e. it was paused due to <2 humans).
-    // If it's already running, don't restart it — that would reset the countdown and let players cheat by refreshing.
-    if (connectedHumans >= 2 && room.timerEnabled && !room.turnTimer) {
+    const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
+    if (availablePlayers >= 2 && room.timerEnabled && !room.turnTimer) {
       startTurnTimer(code, broadcastGameState);
     }
 
     const gs = room.gameState;
     
-    const timerShouldBeActive = connectedHumans >= 2 && room.timerEnabled && gs && !gs.gameOver;
+    const timerShouldBeActive = availablePlayers >= 2 && room.timerEnabled && gs && !gs.gameOver;
     const activePlayerId = gs ? gs.turnOrder[gs.currentPlayerIndex] : null;
 
     const isBlitz = gs && gs.matchConfig.gameModes.includes('blitz');
@@ -872,13 +869,14 @@ io.on('connection', (socket) => {
         isBot: p.isBot || false,
       })),
     });
+
     io.to(code).emit('player_joined', {
       players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
       hostId: room.hostId
     });
 
     // Pause timer if human count drops below 2
-    if (connectedHumans < 2 && room.turnTimer) {
+    if (availablePlayers < 2 && room.turnTimer) {
       clearTimeout(room.turnTimer);
       room.turnTimer = null;
     }
@@ -911,6 +909,8 @@ function buildPlayerView(game, viewerId, revealOpponentHand = false) {
     opponentTableTrumps: opponent.tableTrumps.map(t => getTrumpDisplayInfo(game, t)),
     standing: viewer.standing,
     opponentStanding: opponent.standing,
+    hasLoserCard: revealOpponentHand ? viewer.hasLoserCard : false,
+    opponentHasLoserCard: revealOpponentHand ? opponent.hasLoserCard : false,
   };
 }
 
@@ -927,8 +927,8 @@ function broadcastGameState(code) {
   }));
   game.trumpPlayEvents = [];
 
-  const connectedHumans = room.players.filter(p => !p.isBot && p.isConnected).length;
-  const timerActive = connectedHumans >= 2 && room.timerEnabled && !game.gameOver;
+  const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
+  const timerActive = availablePlayers >= 2 && room.timerEnabled && !game.gameOver;
 
   const activePlayerId = game.turnOrder[game.currentPlayerIndex];
   const isBlitz = game.matchConfig.gameModes.includes('blitz');
@@ -952,6 +952,7 @@ function broadcastGameState(code) {
       killerState: game.killerState,
       turnOrder: game.turnOrder,
       currentPlayerIndex: game.currentPlayerIndex,
+      consecutiveStands: game.consecutiveStands,
       lastTimedOutPlayerId: room.lastTimedOutPlayerId,
       lastTrumpPlays,
       dealSequence: justDealt ? game.dealSequence : null,
