@@ -187,6 +187,8 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     winner: null,
     trumpSymbolMap: matchConfig.gameModes.includes('cipher') ? generateTrumpSymbolMap() : null,
     revealedTrumpIds: new Set(),
+    trumpPlayEvents: [],
+    pendingTrumpToastEvents: [],
   };
 }
 
@@ -235,6 +237,8 @@ function getTrumpDisplayInfo(game, trump) {
 }
 
 function resolveTrump(game, playerId, trump) {
+  game.trumpPlayEvents.push({ playerId, trump });
+  game.pendingTrumpToastEvents.push(playerId);
   switch (trump.id) {
     case 'two_card': return resolveNumberCardTrump(game, playerId, 2);
     case 'three_card': return resolveNumberCardTrump(game, playerId, 3);

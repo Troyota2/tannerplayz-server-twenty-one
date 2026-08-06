@@ -918,6 +918,12 @@ function broadcastGameState(code) {
   if (!room || !room.gameState) return;
   const game = room.gameState;
 
+  const lastTrumpPlays = (game.trumpPlayEvents || []).map(event => ({
+    playerId: event.playerId,
+    trump: getTrumpDisplayInfo(game, event.trump),
+  }));
+  game.trumpPlayEvents = [];
+
   const connectedHumans = room.players.filter(p => !p.isBot && p.isConnected).length;
   const timerActive = connectedHumans >= 2 && room.timerEnabled && !game.gameOver;
 
@@ -944,6 +950,7 @@ function broadcastGameState(code) {
       turnOrder: game.turnOrder,
       currentPlayerIndex: game.currentPlayerIndex,
       lastTimedOutPlayerId: room.lastTimedOutPlayerId,
+      lastTrumpPlays,
       timerActive,
       turnRemainingSeconds,
       players: room.players.map(p => ({

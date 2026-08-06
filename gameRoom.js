@@ -1,4 +1,4 @@
-const { getOpponentId, initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult } = require('./gameLogic');
+const { getOpponentId, initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult, getTrumpDisplayInfo } = require('./gameLogic');
 const { getBotPlay, getRandomBotName, calculateBestMove, calculateBestTrumpPlays, getBotTrumpPlays } = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
@@ -8,6 +8,7 @@ const rooms = {}; // All active game rooms
 const STANDARD_BASE_TIME_MS = 30000;
 const BLITZ_BASE_TIME_MS = 45000;
 const BLITZ_TRUMP_BONUS_MS = 10000;
+const TRUMP_TOAST_GRACE_MS = 2500;
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -465,6 +466,29 @@ function startTurnTimer(code, onStateUpdate) {
   const activePlayer = room.players.find(p => p.id === activePlayerId);
   if (!activePlayer || activePlayer.isBot) return;
 
+  const pendingEvents = room.gameState.pendingTrumpToastEvents || [];
+  room.gameState.pendingTrumpToastEvents = [];
+  const relevantToastCount = pendingEvents.filter(playerId => playerId !== activePlayerId).length;
+  const graceMs = relevantToastCount * TRUMP_TOAST_GRACE_MS;
+
+  room.turnStartTime = null;
+
+  if (graceMs > 0) {
+    room.turnTimer = setTimeout(() => {
+      const r = rooms[code];
+      if (!r || !r.gameState || r.gameState.gameOver || r.closing) return;
+      if (r.gameState.turnOrder[r.gameState.currentPlayerIndex] !== activePlayerId) return;
+      beginTimerCountdown(code, onStateUpdate, activePlayerId);
+    }, graceMs);
+  } else {
+    beginTimerCountdown(code, onStateUpdate, activePlayerId);
+  }
+}
+
+function beginTimerCountdown(code, onStateUpdate, activePlayerId) {
+  const room = rooms[code];
+  if (!room || !room.gameState || room.gameState.gameOver || room.closing) return;
+
   room.turnStartTime = Date.now();
 
   const isBlitz = room.gameState.matchConfig.gameModes.includes('blitz');
@@ -476,13 +500,11 @@ function startTurnTimer(code, onStateUpdate) {
     const r = rooms[code];
     if (!r || !r.gameState || r.gameState.gameOver || r.closing) return;
 
-    // Re-check human count at fire time — player may have disconnected
     const humanPlayersNow = r.players.filter(p => !p.isBot && p.isConnected).length;
     if (humanPlayersNow < 2 || !r.timerEnabled) return;
 
     const gs = r.gameState;
     const currentActiveId = gs.turnOrder[gs.currentPlayerIndex];
-    // Safety check: make sure it's still the same player's turn
     if (currentActiveId !== activePlayerId) return;
 
     const playerState = gs.players[activePlayerId];
@@ -500,6 +522,8 @@ function startTurnTimer(code, onStateUpdate) {
       triggerBotTurns(code, onStateUpdate);
     }
   }, duration);
+
+  if (onStateUpdate) onStateUpdate(code);
 }
 
 function recordBlitzTimeUsage(room, playerId) {
