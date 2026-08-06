@@ -951,6 +951,7 @@ function broadcastGameState(code) {
       currentPlayerIndex: game.currentPlayerIndex,
       lastTimedOutPlayerId: room.lastTimedOutPlayerId,
       lastTrumpPlays,
+      roundEndInfo: room.roundEndInfo,
       timerActive,
       turnRemainingSeconds,
       players: room.players.map(p => ({
@@ -966,8 +967,9 @@ function broadcastGameState(code) {
       } : null,
       timerEnabled: room.timerEnabled,
     });
-    room.lastTimedOutPlayerId = null;
-  });
+    });
+  room.lastTimedOutPlayerId = null;
+  room.roundEndInfo = null;
 
   if (game.gameOver) {
     if (!room.winnerLogged) {

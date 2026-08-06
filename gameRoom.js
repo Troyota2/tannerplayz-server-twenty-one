@@ -1,5 +1,5 @@
 const { getOpponentId, initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult, getTrumpDisplayInfo } = require('./gameLogic');
-const { getBotPlay, getRandomBotName, calculateBestMove, calculateBestTrumpPlays, getBotTrumpPlays } = require('./botLogic');
+const { getBotPlay, getRandomBotName, calculateBestMove, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN } = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
 
@@ -9,6 +9,7 @@ const STANDARD_BASE_TIME_MS = 30000;
 const BLITZ_BASE_TIME_MS = 45000;
 const BLITZ_TRUMP_BONUS_MS = 10000;
 const TRUMP_TOAST_GRACE_MS = 2500;
+const BOT_TRUMP_STEP_DELAY_MS = TRUMP_TOAST_GRACE_MS;
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -419,32 +420,70 @@ function triggerBotTurns(code, onStateUpdate) {
     const gs = room.gameState;
     if (!gs || gs.gameOver) return;
 
-    if (room.perfectBotPlays) {
-      calculateBestTrumpPlays(gs, currentPlayerId);
-    } else {
-      getBotTrumpPlays(gs, currentPlayerId);
+    const threshold = room.perfectBotPlays ? 0 : getBotTrumpThreshold(gs, currentPlayerId);
+    if (threshold === null) {
+      finishBotTurn(code, onStateUpdate, currentPlayerId);
+      return;
     }
 
-    const decision = room.perfectBotPlays
-      ? calculateBestMove(gs, currentPlayerId)
-      : getBotPlay(gs, currentPlayerId);
-
-    let result = decision.action === 'hit'
-      ? hit(gs, currentPlayerId)
-      : stand(gs, currentPlayerId);
-    
-    if (!result.success) {
-      result = stand(gs, currentPlayerId);
-    }
-
-    if (result.roundOver) {
-      handleRoundEnd(code, onStateUpdate);
-    } else {
-      onStateUpdate(code);
-      startTurnTimer(code, onStateUpdate);
-      triggerBotTurns(code, onStateUpdate);
-    }
+    playNextBotTrump(code, onStateUpdate, currentPlayerId, threshold, 0);
   }, 1200);
+}
+
+function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard) {
+  const room = rooms[code];
+  if (!room || !room.gameState || room.gameState.gameOver || room.closing) return;
+  const gs = room.gameState;
+
+  const player = gs.players[playerId];
+  if (!player || player.trumps.length === 0 || guard >= MAX_TRUMPS_PER_TURN) {
+    finishBotTurn(code, onStateUpdate, playerId);
+    return;
+  }
+
+  const index = chooseBestTrumpIndex(gs, playerId, threshold);
+  if (index === -1) {
+    finishBotTurn(code, onStateUpdate, playerId);
+    return;
+  }
+
+  const result = playTrump(gs, playerId, index);
+  onStateUpdate(code);
+
+  if (!result.success) {
+    finishBotTurn(code, onStateUpdate, playerId);
+    return;
+  }
+
+  setTimeout(() => {
+    playNextBotTrump(code, onStateUpdate, playerId, threshold, guard + 1);
+  }, BOT_TRUMP_STEP_DELAY_MS);
+}
+
+function finishBotTurn(code, onStateUpdate, playerId) {
+  const room = rooms[code];
+  if (!room || !room.gameState || room.gameState.gameOver || room.closing) return;
+  const gs = room.gameState;
+
+  const decision = room.perfectBotPlays
+    ? calculateBestMove(gs, playerId)
+    : getBotPlay(gs, playerId);
+
+  let result = decision.action === 'hit'
+    ? hit(gs, playerId)
+    : stand(gs, playerId);
+
+  if (!result.success) {
+    result = stand(gs, playerId);
+  }
+
+  if (result.roundOver) {
+    handleRoundEnd(code, onStateUpdate);
+  } else {
+    onStateUpdate(code);
+    startTurnTimer(code, onStateUpdate);
+    triggerBotTurns(code, onStateUpdate);
+  }
 }
 
 function startTurnTimer(code, onStateUpdate) {
@@ -533,14 +572,14 @@ function recordBlitzTimeUsage(room, playerId) {
   room.blitzTimeRemaining[playerId] = Math.max(0, (room.blitzTimeRemaining[playerId] ?? BLITZ_BASE_TIME_MS) - elapsed);
 }
 
-const ROUND_END_DELAY_MS = 3000;
-
 function handleRoundEnd(code, onStateUpdate) {
   const room = rooms[code];
   const game = room.gameState;
 
-  const { loserId } = resolveRound(game);
+  const { loserId, tie } = resolveRound(game);
   const killerResult = applyKillerResult(game, loserId);
+
+  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber };
 
   if (onStateUpdate) onStateUpdate(code);
 

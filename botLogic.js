@@ -434,6 +434,20 @@ function getBotTrumpPlays(game, playerId) {
     return playBotTrumps(game, playerId, threshold);
 }
 
+function getBotTrumpThreshold(game, playerId) {
+    const isBlitz = game.matchConfig.gameModes.includes('blitz');
+    const mistakeChance = isBlitz ? TRUMP_MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : TRUMP_MISTAKE_CHANCE;
+
+    if (Math.random() < mistakeChance) {
+        if (Math.random() < 0.5) return null;
+        const jitter = (Math.random() * 2 - 1) * TRUMP_THRESHOLD_JITTER;
+        return (TRUMP_PLAY_THRESHOLD + jitter) - 15;
+    }
+
+    const jitter = (Math.random() * 2 - 1) * TRUMP_THRESHOLD_JITTER;
+    return TRUMP_PLAY_THRESHOLD + jitter;
+}
+
 function calculateBestMove(game, playerId, thresholdOverride) {
     const player = game.players[playerId];
     if (isBusted(player, game.targetNumber)) return { action: 'stand' };
@@ -464,4 +478,4 @@ function getBotPlay(game, playerId) {
     return move;
 }
 
-module.exports = { calculateBestMove, getBotPlay, calculateBestTrumpPlays, getBotTrumpPlays, getRandomBotName };
+module.exports = { calculateBestMove, getBotPlay, calculateBestTrumpPlays, getBotTrumpPlays, getRandomBotName, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN };
