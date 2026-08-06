@@ -510,7 +510,10 @@ function startTurnTimer(code, onStateUpdate) {
   // Only run the timer when it's a human's turn
   const activePlayerId = room.gameState.turnOrder[room.gameState.currentPlayerIndex];
   const activePlayer = room.players.find(p => p.id === activePlayerId);
-  if (!activePlayer || activePlayer.isBot) return;
+  if (!activePlayer || activePlayer.isBot) {
+    room.turnStartTime = null;
+    return;
+  }
 
   const pendingEvents = room.gameState.pendingTrumpToastEvents || [];
   room.gameState.pendingTrumpToastEvents = [];
