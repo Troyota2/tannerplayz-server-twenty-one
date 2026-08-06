@@ -189,6 +189,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     revealedTrumpIds: new Set(),
     trumpPlayEvents: [],
     pendingTrumpToastEvents: [],
+    standAgainNotice: null,
   };
 }
 
@@ -652,6 +653,7 @@ function startRound(game) {
   game.deck = shuffleDeck(createDeck());
   game.targetNumber = 21;
   game.consecutiveStands = 0;
+  game.standAgainNotice = null;
   for (const playerId of game.turnOrder) {
     const player = game.players[playerId];
     player.hand = [];
@@ -695,6 +697,7 @@ function hit(game, playerId) {
   player.standing = false;
   player.hand.push({ ...card, hidden: false });
   game.consecutiveStands = 0;
+  game.standAgainNotice = null;
 
   let secondChanceResult = null;
   if (isBusted(player, game.targetNumber)) {
@@ -721,6 +724,7 @@ function stand(game, playerId) {
 
   player.standing = true;
   game.consecutiveStands++;
+  game.standAgainNotice = null;
   const roundOver = game.consecutiveStands >= 2;
   nextTurn(game);
   return { success: true, roundOver };
@@ -769,6 +773,11 @@ function playTrump(game, playerId, trumpIndex) {
     game.revealedTrumpIds.add(trump.id);
   }
   game.consecutiveStands = 0;
+
+  const opponentId = getOpponentId(game, playerId);
+  if (game.players[opponentId].standing) {
+    game.standAgainNotice = opponentId;
+  }
 
   return { success: true, trump, result };
 }

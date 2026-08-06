@@ -953,6 +953,7 @@ function broadcastGameState(code) {
       turnOrder: game.turnOrder,
       currentPlayerIndex: game.currentPlayerIndex,
       consecutiveStands: game.consecutiveStands,
+      standAgainNotice: game.standAgainNotice || null,
       lastTimedOutPlayerId: room.lastTimedOutPlayerId,
       lastTrumpPlays,
       dealSequence: justDealt ? game.dealSequence : null,
