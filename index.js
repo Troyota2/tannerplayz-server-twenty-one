@@ -704,8 +704,8 @@ io.on('connection', (socket) => {
     const upperCode = code.toUpperCase();
     const result = handleStand(upperCode, socket.id, broadcastGameState);
     if (result.error) { socket.emit('error', result.error); return; }
-    broadcastGameState(upperCode);
     if (!result.result.roundOver) {
+      broadcastGameState(upperCode);
       triggerBotTurns(upperCode, broadcastGameState);
     }
   });
@@ -714,7 +714,6 @@ io.on('connection', (socket) => {
     const upperCode = code.toUpperCase();
     const result = handleGuessTotal(upperCode, socket.id, guess, broadcastGameState);
     if (result.error) { socket.emit('error', result.error); return; }
-    broadcastGameState(upperCode);
   });
 
   socket.on('play_trump', ({ code, trumpIndex }) => {
