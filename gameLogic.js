@@ -203,6 +203,10 @@ function dealTrumpsToPlayer(game, playerId) {
   const player = game.players[playerId];
   if (!player) return { success: false, reason: 'invalid_player' };
 
+  if (game.roundNumber === 1) {
+    return { success: true, granted: [] };
+  }
+
   const drawCount = game.matchConfig.gameModes.includes('quickdraw') ? 1 : 2;
   const granted = [];
   for (let i = 0; i < drawCount; i++) {
@@ -712,7 +716,7 @@ function hit(game, playerId) {
   let trumpDrawn = null;
   let trumpGrant = null;
   const trumpChance = game.matchConfig.gameModes.includes('quickdraw') ? 0.5 : 0.25;
-  if (Math.random() < trumpChance) {
+  if (game.roundNumber > 1 && Math.random() < trumpChance) {
     trumpDrawn = drawTrump();
     trumpGrant = grantTrump(game, playerId, trumpDrawn);
   }

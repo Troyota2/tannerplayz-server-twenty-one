@@ -121,7 +121,9 @@ function dealRoundStart(room) {
   }
   for (const playerId of dealOrder) {
     dealTrumpsToPlayer(game, playerId);
-    game.dealSequence.push({ playerId, type: 'trump' });
+    if (game.roundNumber !== 1) {
+      game.dealSequence.push({ playerId, type: 'trump' });
+    }
   }
 
   if (game.matchConfig.gameModes.includes('blitz')) {
