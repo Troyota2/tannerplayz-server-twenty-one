@@ -892,10 +892,13 @@ function maskHand(hand) {
   return hand.map(card => card.hidden ? { hidden: true } : card);
 }
 
-function buildPlayerView(game, viewerId, revealOpponentHand = false) {
+function buildPlayerView(game, viewerId, revealOpponentHand = false, moveHighlights = []) {
   const opponentId = getOpponentId(game, viewerId);
   const viewer = game.players[viewerId];
   const opponent = game.players[opponentId];
+
+  const myHighlightIndex = moveHighlights.find(h => h.playerId === viewerId)?.index ?? null;
+  const opponentHighlightIndex = moveHighlights.find(h => h.playerId === opponentId)?.index ?? null;
 
   return {
     hand: viewer.hand,
@@ -909,8 +912,10 @@ function buildPlayerView(game, viewerId, revealOpponentHand = false) {
     opponentTableTrumps: opponent.tableTrumps.map(t => getTrumpDisplayInfo(game, t)),
     standing: viewer.standing,
     opponentStanding: opponent.standing,
-    hasLoserCard: revealOpponentHand ? viewer.hasLoserCard : false,
+    hasLoserCard: viewer.hasLoserCard,
     opponentHasLoserCard: revealOpponentHand ? opponent.hasLoserCard : false,
+    myHighlightIndex,
+    opponentHighlightIndex,
   };
 }
 
@@ -926,6 +931,9 @@ function broadcastGameState(code) {
     trump: getTrumpDisplayInfo(game, event.trump),
   }));
   game.trumpPlayEvents = [];
+
+  const moveHighlights = game.pendingMoveHighlights || [];
+  game.pendingMoveHighlights = [];
 
   const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
   const timerActive = availablePlayers >= 2 && room.timerEnabled && !game.gameOver;
@@ -945,7 +953,7 @@ function broadcastGameState(code) {
     if (!playerSocket) return;
 
     playerSocket.emit('game_update', {
-      ...buildPlayerView(game, player.id, roundJustEnded),
+      ...buildPlayerView(game, player.id, roundJustEnded, moveHighlights),
       matchConfig: game.matchConfig,
       targetNumber: game.targetNumber,
       bet: game.bet,

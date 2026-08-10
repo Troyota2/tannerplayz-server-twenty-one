@@ -189,6 +189,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     revealedTrumpIds: new Set(),
     trumpPlayEvents: [],
     pendingTrumpToastEvents: [],
+    pendingMoveHighlights: [],
     standAgainNotice: null,
   };
 }
@@ -467,7 +468,7 @@ function resolveMulliganTrump(game, playerId) {
   player.hand[handIndex] = { ...newCard, hidden: true };
   game.deck.push({ ...oldCard });
 
-  return { success: true, oldCard, newCard };
+  return { success: true, oldCard, newCard, handIndex };
 }
 
 function resolveDestroyTrump(game, playerId) {
@@ -685,6 +686,10 @@ function hit(game, playerId) {
     return { success: false, reason: 'not_your_turn' };
   }
 
+  if (player.hasLoserCard) {
+    return { success: false, reason: 'has_loser_card' };
+  }
+
   if (isBusted(player, game.targetNumber)) {
     return { success: false, reason: 'busted' };
   }
@@ -775,6 +780,14 @@ function playTrump(game, playerId, trumpIndex) {
   game.consecutiveStands = 0;
 
   const opponentId = getOpponentId(game, playerId);
+
+  if (trump.id === 'exchange' && result.success) {
+    game.pendingMoveHighlights.push({ playerId, index: game.players[playerId].hand.length - 1 });
+    game.pendingMoveHighlights.push({ playerId: opponentId, index: game.players[opponentId].hand.length - 1 });
+  } else if (trump.id === 'mulligan' && result.success) {
+    game.pendingMoveHighlights.push({ playerId, index: result.handIndex });
+  }
+
   if (game.players[opponentId].standing) {
     game.standAgainNotice = opponentId;
   }
