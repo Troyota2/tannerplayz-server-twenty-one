@@ -29,49 +29,49 @@ function shuffleDeck(deck) {
 
 const TRUMP_DEFINITIONS = [
   // Number Cards
-  { id: 'two_card', name: '2-Card', weight: 14, description: 'Draws a 2 from the deck. No effect if a 2 is already in play.' },
-  { id: 'three_card', name: '3-Card', weight: 14, description: 'Draws a 3 from the deck. No effect if a 3 is already in play.' },
-  { id: 'four_card', name: '4-Card', weight: 14, description: 'Draws a 4 from the deck. No effect if a 4 is already in play.' },
-  { id: 'five_card', name: '5-Card', weight: 14, description: 'Draws a 5 from the deck. No effect if a 5 is already in play.' },
-  { id: 'six_card', name: '6-Card', weight: 14, description: 'Draws a 6 from the deck. No effect if a 6 is already in play.' },
-  { id: 'seven_card', name: '7-Card', weight: 14, description: 'Draws a 7 from the deck. No effect if a 7 is already in play.' },
+  { id: 'two_card', name: '2-Card', weight: 14, icon: '2', description: 'Draws a 2 from the deck. No effect if a 2 is already in play.' },
+  { id: 'three_card', name: '3-Card', weight: 14, icon: '3', description: 'Draws a 3 from the deck. No effect if a 3 is already in play.' },
+  { id: 'four_card', name: '4-Card', weight: 14, icon: '4', description: 'Draws a 4 from the deck. No effect if a 4 is already in play.' },
+  { id: 'five_card', name: '5-Card', weight: 14, icon: '5', description: 'Draws a 5 from the deck. No effect if a 5 is already in play.' },
+  { id: 'six_card', name: '6-Card', weight: 14, icon: '6', description: 'Draws a 6 from the deck. No effect if a 6 is already in play.' },
+  { id: 'seven_card', name: '7-Card', weight: 14, icon: '7', description: 'Draws a 7 from the deck. No effect if a 7 is already in play.' },
 
   // Bet Changers
-  { id: 'one_up', name: 'One-Up', weight: 50, description: 'Stays on the table and increases the round\'s bet by 1.' },
-  { id: 'two_up', name: 'Two-Up', weight: 40, description: 'Stays on the table and increases the round\'s bet by 2.' },
-  { id: 'shield', name: 'Shield', weight: 50, description: 'Stays on the table and decreases the round\'s bet by 1.' },
-  { id: 'shield_plus', name: 'Shield+', weight: 40, description: 'Stays on the table and decreases the round\'s bet by 2.' },
-  { id: 'bloodshed', name: 'Bloodshed', weight: 40, description: 'Draws 1 trump card immediately, then stays on the table increasing the round\'s bet by 1.' },
+  { id: 'one_up', name: 'One-Up', weight: 50, icon: '+1', description: 'Stays on the table and increases the round\'s bet by 1.' },
+  { id: 'two_up', name: 'Two-Up', weight: 40, icon: '+2', description: 'Stays on the table and increases the round\'s bet by 2.' },
+  { id: 'shield', name: 'Shield', weight: 50, icon: '-1', description: 'Stays on the table and decreases the round\'s bet by 1.' },
+  { id: 'shield_plus', name: 'Shield+', weight: 40, icon: '-2', description: 'Stays on the table and decreases the round\'s bet by 2.' },
+  { id: 'bloodshed', name: 'Bloodshed', weight: 40, icon: '🩸', description: 'Draws 1 trump card immediately, then stays on the table increasing the round\'s bet by 1.' },
 
   // Go For's
-  { id: 'go_for_seventeen', name: 'Go For 17', weight: 30, description: 'Stays on the table and changes the target number to 17. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
-  { id: 'go_for_twenty_four', name: 'Go For 24', weight: 30, description: 'Stays on the table and changes the target number to 24. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
-  { id: 'go_for_twenty_seven', name: 'Go For 27', weight: 30, description: 'Stays on the table and changes the target number to 27. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
+  { id: 'go_for_seventeen', name: 'Go For 17', weight: 30, icon: '17', description: 'Stays on the table and changes the target number to 17. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
+  { id: 'go_for_twenty_four', name: 'Go For 24', weight: 30, icon: '24', description: 'Stays on the table and changes the target number to 24. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
+  { id: 'go_for_twenty_seven', name: 'Go For 27', weight: 30, icon: '27', description: 'Stays on the table and changes the target number to 27. Removing it resets the target to 21. Placing another "Go For" trump card replaces it.' },
 
   // Hand Editors
-  { id: 'return', name: 'Return', weight: 50, description: 'Withdraws the most recently drawn card from your own hand and places it back randomly into the deck.' },
-  { id: 'remove', name: 'Remove', weight: 50, description: 'Withdraws the most recently drawn card from your opponent and places it back randomly into the deck.' },
-  { id: 'exchange', name: 'Exchange', weight: 20, description: 'Swaps your most recently drawn card with your opponent\'s most recently drawn card.' },
-  { id: 'hush', name: 'Hush', weight: 50, description: 'Immediately draws the next card from the deck as hidden. Your opponent cannot see the value of this card.' },
-  { id: 'perfect_draw', name: 'Perfect Draw', weight: 50, description: 'Draws the best available card that will get you closest to the target without going over. Fails if no card is low enough.'},
-  { id: 'refresh', name: 'Refresh', weight: 40, description: 'Discards your entire hand and deals you a new one.' },
-  { id: 'disservice', name: 'Disservice', weight: 20, description: 'Forces your opponent to immediately draw the next card from the deck.' },
-  { id: 'misdeal', name: 'Misdeal', weight: 20, description: 'If your opponent\'s hand exactly equals the target number, replace their entire hand with a new one.' },
-  { id: 'mulligan', name: 'Mulligan', weight: 30, description: 'Swaps your most recently drawn hidden card with the card at the top of the deck as hidden. Your opponent cannot see the value of this card.' },
+  { id: 'return', name: 'Return', weight: 50, icon: '↩️', description: 'Withdraws the most recently drawn card from your own hand and places it back randomly into the deck.' },
+  { id: 'remove', name: 'Remove', weight: 50, icon: '🗑️', description: 'Withdraws the most recently drawn card from your opponent and places it back randomly into the deck.' },
+  { id: 'exchange', name: 'Exchange', weight: 20, icon: '⇄', description: 'Swaps your most recently drawn card with your opponent\'s most recently drawn card.' },
+  { id: 'hush', name: 'Hush', weight: 50, icon: '🤫', description: 'Immediately draws the next card from the deck as hidden. Your opponent cannot see the value of this card.' },
+  { id: 'perfect_draw', name: 'Perfect Draw', weight: 50, icon: '🎯', description: 'Draws the best available card that will get you closest to the target without going over. Fails if no card is low enough.'},
+  { id: 'refresh', name: 'Refresh', weight: 40, icon: '🆕', description: 'Discards your entire hand and deals you a new one.' },
+  { id: 'disservice', name: 'Disservice', weight: 20, icon: '😈', description: 'Forces your opponent to immediately draw the next card from the deck.' },
+  { id: 'misdeal', name: 'Misdeal', weight: 20, icon: '🔀', description: 'If your opponent\'s hand exactly equals the target number, replace their entire hand with a new one.' },
+  { id: 'mulligan', name: 'Mulligan', weight: 30, icon: '♻️', description: 'Swaps your most recently drawn hidden card with the card at the top of the deck as hidden. Your opponent cannot see the value of this card.' },
 
   // Table Trump Removers
-  { id: 'destroy', name: 'Destroy', weight: 20, description: 'Removes the most recently placed trump card on your opponent\'s side of the table.' },
-  { id: 'snatch', name: 'Snatch', weight: 20, description: 'Removes the most recently placed trump card on your opponent\'s side of the table and places it in your inventory.' },
-  { id: 'reincarnation', name: 'Reincarnation', weight: 30, description: 'Removes the most recently played trump card on your side of the table and draws a new trump card. Does not give you a trump card if nothing removed.' },
+  { id: 'destroy', name: 'Destroy', weight: 20, icon: '💥', description: 'Removes the most recently placed trump card on your opponent\'s side of the table.' },
+  { id: 'snatch', name: 'Snatch', weight: 20, icon: '🤏', description: 'Removes the most recently placed trump card on your opponent\'s side of the table and places it in your inventory.' },
+  { id: 'reincarnation', name: 'Reincarnation', weight: 30, icon: '🔄', description: 'Removes the most recently played trump card on your side of the table and draws a new trump card. Does not give you a trump card if nothing removed.' },
 
   // Miscellaneous
-  { id: 'charity', name: 'Charity', weight: 30, description: 'Whoever is the closest to death draws 1 trump card. If tied, both draw 1 trump card.'},
-  { id: 'friendship', name: 'Friendship', weight: 30, description: 'Draws you 2 trump cards and your opponent 1 trump card.' },
-  { id: 'spotlight', name: 'Spotlight', weight: 30, description: 'Highlights the opponent\'s current highest card. This card doesn\'t lose its highlight until the round ends.' },
-  { id: 'lowlight', name: 'Lowlight', weight: 30, description: 'Highlights the opponent\'s current lowest card. This card doesn\'t lose its highlight until the round ends.' },
-  { id: 'underhand', name: 'Underhand', weight: 15, description: 'Stays on the table. At the end of the round, whoever has the lowest hand total draws 1 card. If tied, nothing happens.' },
-  { id: 'second_chance', name: 'Second Chance', weight: 15, description: 'Stays on the table. If a hit puts anyone over the target, shuffle that card back into the deck. Only one triggers if there\'s multiple.' },
-  { id: 'bless', name: 'Bless', weight: 15, description: 'Stays on the table. If someone is about to die this round on the killer\'s advance, they will instead be left one away from death.' },
+  { id: 'charity', name: 'Charity', weight: 30, icon: '🎁', description: 'Whoever is the closest to death draws 1 trump card. If tied, both draw 1 trump card.'},
+  { id: 'friendship', name: 'Friendship', weight: 30, icon: '🤝', description: 'Draws you 2 trump cards and your opponent 1 trump card.' },
+  { id: 'spotlight', name: 'Spotlight', weight: 30, icon: '🔦', description: 'Highlights the opponent\'s current highest card. This card doesn\'t lose its highlight until the round ends.' },
+  { id: 'lowlight', name: 'Lowlight', weight: 30, icon: '🌑', description: 'Highlights the opponent\'s current lowest card. This card doesn\'t lose its highlight until the round ends.' },
+  { id: 'underhand', name: 'Underhand', weight: 15, icon: '⬇️', description: 'Stays on the table. At the end of the round, whoever has the lowest hand total draws 1 card. If tied, nothing happens.' },
+  { id: 'second_chance', name: 'Second Chance', weight: 15, icon: '🍀', description: 'Stays on the table. If a hit puts anyone over the target, shuffle that card back into the deck. Only one triggers if there\'s multiple.' },
+  { id: 'bless', name: 'Bless', weight: 15, icon: '🙏', description: 'Stays on the table. If someone is about to die this round on the killer\'s advance, they will instead be left one away from death.' },
 ];
 
 const TRUMP_SYMBOL_POOL = [
@@ -241,7 +241,7 @@ function getTrumpDisplayInfo(game, trump) {
   const isHiddenMode = game.matchConfig.gameModes.includes('cipher');
   const isRevealed = game.revealedTrumpIds.has(trump.id);
   if (!isHiddenMode || isRevealed) {
-    return { id: trump.id, name: trump.name, description: trump.description };
+    return { id: trump.id, name: trump.name, description: trump.description, icon: trump.icon };
   }
   return { symbol: game.trumpSymbolMap[trump.id] };
 }
@@ -571,6 +571,7 @@ function resolveHighlightTrump(game, playerId, mode) {
     : opponent.hand.reduce((a, b) => (b.value < a.value ? b : a));
   
   targetCard.highlightedBy = playerId;
+  targetCard.highlightType = mode === 'highest' ? 'spotlight' : 'lowlight';
 
   return { success: true, opponentId, targetCard };
 }
