@@ -9,6 +9,15 @@ const TRUMP_PLAY_THRESHOLD = 5;
 const TRUMP_THRESHOLD_JITTER = 5;
 const TRUMP_MISTAKE_CHANCE = 0.1;
 const MAX_TRUMPS_PER_TURN = 10;
+const BET_CAUTION_CAP = 10;
+const BET_CAUTION_PER_POINT = 0.02;
+const BET_TRUMP_EAGERNESS_PER_POINT = 1;
+const MIN_BUST_RISK_THRESHOLD = 0.15;
+const MIN_TRUMP_PLAY_THRESHOLD = -10;
+
+function getBetPoints(game) {
+    return Math.min(Math.max(game.bet - 1, 0), BET_CAUTION_CAP);
+}
 
 const BOT_NAMES = [
     "LastHandStanding",
@@ -437,15 +446,17 @@ function getBotTrumpPlays(game, playerId) {
 function getBotTrumpThreshold(game, playerId) {
     const isBlitz = game.matchConfig.gameModes.includes('blitz');
     const mistakeChance = isBlitz ? TRUMP_MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : TRUMP_MISTAKE_CHANCE;
+    const betPoints = getBetPoints(game);
+    const eagerThreshold = Math.max(MIN_TRUMP_PLAY_THRESHOLD, TRUMP_PLAY_THRESHOLD - betPoints * BET_TRUMP_EAGERNESS_PER_POINT);
 
     if (Math.random() < mistakeChance) {
         if (Math.random() < 0.5) return null;
         const jitter = (Math.random() * 2 - 1) * TRUMP_THRESHOLD_JITTER;
-        return (TRUMP_PLAY_THRESHOLD + jitter) - 15;
+        return (eagerThreshold + jitter) - 15;
     }
 
     const jitter = (Math.random() * 2 - 1) * TRUMP_THRESHOLD_JITTER;
-    return TRUMP_PLAY_THRESHOLD + jitter;
+    return eagerThreshold + jitter;
 }
 
 function calculateBestMove(game, playerId, thresholdOverride) {
@@ -467,7 +478,9 @@ function calculateBestMove(game, playerId, thresholdOverride) {
 
 function getBotPlay(game, playerId) {
     const jitter = (Math.random() * 2 - 1) * THRESHOLD_JITTER;
-    const move = calculateBestMove(game, playerId, BUST_RISK_THRESHOLD + jitter);
+    const betPoints = getBetPoints(game);
+    const cautiousThreshold = Math.max(MIN_BUST_RISK_THRESHOLD, BUST_RISK_THRESHOLD - betPoints * BET_CAUTION_PER_POINT);
+    const move = calculateBestMove(game, playerId, cautiousThreshold + jitter);
 
     const isBlitz = game.matchConfig.gameModes.includes('blitz');
     const mistakeChance = isBlitz ? MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : MISTAKE_CHANCE
