@@ -929,11 +929,16 @@ function applyBombResult(game, loserId) {
   let wasBad = false;
   let blessSaved = false;
   let cutIndex = null;
+  let badSetIndices = [];
 
   if (activeIndices.length > 0) {
-    const pBad = Math.min(1, game.bet / BOMB_TOTAL_WIRES);
-    wasBad = Math.random() < pBad;
+    const badCount = Math.min(game.bet, activeIndices.length);
+    const shuffled = [...activeIndices].sort(() => Math.random() - 0.5);
+    badSetIndices = shuffled.slice(0, badCount);
+    const badSet = new Set(badSetIndices);
+
     cutIndex = activeIndices[Math.floor(Math.random() * activeIndices.length)];
+    wasBad = badSet.has(cutIndex);
     wires[cutIndex] = wasBad ? 'bad' : 'good';
   } else {
     wasBad = true;
@@ -956,7 +961,7 @@ function applyBombResult(game, loserId) {
     game.winner = loserId === p1Id ? p2Id : p1Id;
   }
 
-  return { matchOver, winner: game.winner, wasBad, blessSaved, cutIndex, loserId, wires: game.killerState.wires, strikes: game.killerState.strikes };
+  return { matchOver, winner: game.winner, wasBad, blessSaved, cutIndex, badSetIndices, loserId, wires: game.killerState.wires, strikes: game.killerState.strikes };
 }
 
 function getDistanceToLoss(game, playerId) {
