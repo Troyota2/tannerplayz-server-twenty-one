@@ -931,7 +931,7 @@ function applyBombResult(game, loserId) {
   let cutIndex = null;
 
   if (activeIndices.length > 0) {
-    const pBad = Math.min(1, game.bet / activeIndices.length);
+    const pBad = Math.min(1, game.bet / BOMB_TOTAL_WIRES);
     wasBad = Math.random() < pBad;
     cutIndex = activeIndices[Math.floor(Math.random() * activeIndices.length)];
     wires[cutIndex] = wasBad ? 'bad' : 'good';
