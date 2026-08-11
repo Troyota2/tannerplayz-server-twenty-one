@@ -140,6 +140,7 @@ function dealRoundStart(room) {
 function handleHit(code, socketId, onStateUpdate) {
   const room = rooms[code];
   if (!room || !room.gameState) return { error: 'Game not found' };
+  if (room.roundEndTimer) return { error: 'round_transitioning' };
   
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
@@ -155,6 +156,7 @@ function handleHit(code, socketId, onStateUpdate) {
 function handleStand(code, socketId, onStateUpdate) {
   const room = rooms[code];
   if (!room || !room.gameState) return { error: 'Game not found' };
+  if (room.roundEndTimer) return { error: 'round_transitioning' };
   
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
@@ -173,6 +175,7 @@ function handleStand(code, socketId, onStateUpdate) {
 function handleGuessTotal(code, socketId, guess, onStateUpdate) {
   const room = rooms[code];
   if (!room || !room.gameState) return { error: 'Game not found' };
+  if (room.roundEndTimer) return { error: 'round_transitioning' };
 
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
@@ -187,6 +190,7 @@ function handleGuessTotal(code, socketId, guess, onStateUpdate) {
 function handlePlayTrump(code, socketId, trumpIndex, onStateUpdate) {
   const room = rooms[code];
   if (!room || !room.gameState) return { error: 'Game not found' };
+  if (room.roundEndTimer) return { error: 'round_transitioning' };
 
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
@@ -593,7 +597,7 @@ function handleRoundEnd(code, onStateUpdate) {
   const { loserId, tie } = resolveRound(game);
   const killerResult = applyKillerResult(game, loserId);
 
-  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber };
+  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult };
 
   if (onStateUpdate) onStateUpdate(code);
 
@@ -602,6 +606,7 @@ function handleRoundEnd(code, onStateUpdate) {
   room.roundEndTimer = setTimeout(() => {
     const r = rooms[code];
     if (!r || !r.gameState || r.gameState.gameOver || r.closing) return;
+    r.roundEndTimer = null;
     dealRoundStart(r);
     if (onStateUpdate) onStateUpdate(code);
     startTurnTimer(code, onStateUpdate)
