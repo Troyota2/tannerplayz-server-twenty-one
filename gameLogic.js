@@ -153,7 +153,10 @@ function createKillerState(matchConfig, turnOrder) {
       return { charges: { [turnOrder[0]]: 0, [turnOrder[1]]: 0 } };
     case 'bomb':
       return {
-        wiresRemaining: { [turnOrder[0]]: BOMB_TOTAL_WIRES, [turnOrder[1]]: BOMB_TOTAL_WIRES },
+        wires: {
+          [turnOrder[0]]: Array(BOMB_TOTAL_WIRES).fill(null),
+          [turnOrder[1]]: Array(BOMB_TOTAL_WIRES).fill(null),
+        },
         strikes: { [turnOrder[0]]: 0, [turnOrder[1]]: 0 },
       };
     case 'saw':
@@ -195,6 +198,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
 }
 
 function setInitialBet(game, initialBet) {
+  game.initialBet = initialBet;
   game.baseBet = initialBet;
   game.bet = initialBet;
 }
@@ -666,6 +670,8 @@ function startRound(game) {
     player.standing = false;
     player.hasLoserCard = false;
   }
+  game.baseBet = (game.initialBet ?? 1) + (game.roundNumber - 1);
+  recalculateBet(game);
 }
 
 function getNextCard(game) {
@@ -909,21 +915,26 @@ function applyChairResult(game, loserId) {
 
 function applyBombResult(game, loserId) {
   if (loserId === null) {
-    return { matchOver: false, wiresRemaining: game.killerState.wiresRemaining, strikes: game.killerState.strikes };
+    return { matchOver: false, wires: game.killerState.wires, strikes: game.killerState.strikes };
   }
 
   const [p1Id, p2Id] = game.turnOrder;
   const blessed = game.players[p1Id].tableTrumps.some(t => t.id === 'bless')
     || game.players[p2Id].tableTrumps.some(t => t.id === 'bless');
-  
-  const wiresRemaining = game.killerState.wiresRemaining[loserId];
+
+  const wires = game.killerState.wires[loserId];
+  const activeIndices = [];
+  wires.forEach((w, i) => { if (w === null) activeIndices.push(i); });
+
   let wasBad = false;
   let blessSaved = false;
+  let cutIndex = null;
 
-  if (wiresRemaining > 0) {
-    const pBad = Math.min(1, game.bet / wiresRemaining);
+  if (activeIndices.length > 0) {
+    const pBad = Math.min(1, game.bet / activeIndices.length);
     wasBad = Math.random() < pBad;
-    game.killerState.wiresRemaining[loserId] = wiresRemaining - 1;
+    cutIndex = activeIndices[Math.floor(Math.random() * activeIndices.length)];
+    wires[cutIndex] = wasBad ? 'bad' : 'good';
   } else {
     wasBad = true;
   }
@@ -945,7 +956,7 @@ function applyBombResult(game, loserId) {
     game.winner = loserId === p1Id ? p2Id : p1Id;
   }
 
-  return { matchOver, winner: game.winner, wasBad, blessSaved, wiresRemaining: game.killerState.wiresRemaining, strikes: game.killerState.strikes };
+  return { matchOver, winner: game.winner, wasBad, blessSaved, cutIndex, loserId, wires: game.killerState.wires, strikes: game.killerState.strikes };
 }
 
 function getDistanceToLoss(game, playerId) {
