@@ -994,7 +994,7 @@ function broadcastGameState(code) {
         status: p.status,
       })),
       gameOver: game.gameOver,
-      winner: game.winner ? {
+      winner: (game.winner !== null && game.winner !== undefined) ? {
         id: game.winner,
         name: room.players.find(p => p.id === game.winner)?.name || null,
       } : null,
