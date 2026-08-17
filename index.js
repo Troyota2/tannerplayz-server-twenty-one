@@ -1,7 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { createRoom, joinRoom, findPublicRoom, startGame, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS } = require('./gameRoom');
+const { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS } = require('./gameRoom');
 const { getOpponentId, stand, getHandValue, getTrumpDisplayInfo } = require('./gameLogic');
 
 const app = express();
@@ -692,6 +692,25 @@ io.on('connection', (socket) => {
     startTurnTimer(upperCode, broadcastGameState);
   });
 
+  socket.on('rematch', ({ code }) => {
+    const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
+    if (!room) { socket.emit('error', 'Room no longer available'); return; }
+    const requester = room.players.find(p => p.socketId === socket.id);
+    if (!requester || requester.id !== room.hostId) { socket.emit('error', 'Only the host can start a rematch'); return; }
+
+    const result = resetRoomForRematch(upperCode);
+    if (result.error) { socket.emit('error', result.error); return; }
+
+    io.to(upperCode).emit('rematch_ready', {
+      code: upperCode,
+      players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
+      hostId: room.hostId,
+      lastMatchConfig: room.lastMatchConfig || null,
+    });
+    logActivity(`Rematch requested in room ${maskCode(upperCode)} — back to settings`);
+  });
+
   socket.on('hit', (code) => {
     const upperCode = code.toUpperCase();
     const result = handleHit(upperCode, socket.id, broadcastGameState);
@@ -994,12 +1013,13 @@ function broadcastGameState(code) {
       const isBot = winnerPlayer?.isBot ? ' (Bot)' : '';
       logActivity(`🏆 ${winnerName}${isBot} won in room ${maskCode(code)}`);
     }
-    room.players.forEach(p => { p.reconnectToken = null; });
     room.closing = true;
-    setTimeout(() => {
+    if (room.gameOverCloseTimer) clearTimeout(room.gameOverCloseTimer);
+    room.gameOverCloseTimer = setTimeout(() => {
+      room.players.forEach(p => { p.reconnectToken = null; });
       closeRoom(code);
       logActivity(`Room ${maskCode(code)} closed after game over`);
-    }, 10 * 1000);
+    }, 60 * 1000);
   }
 }
 

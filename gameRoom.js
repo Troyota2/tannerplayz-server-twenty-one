@@ -98,7 +98,39 @@ function startGame(code, gameModes, killerType, isTutorial, initialBet = 1) {
   dealRoundStart(room);
 
   room.started = true;
+  room.lastMatchConfig = { gameModes, killerType, initialBet };
   return { success: true, gameState: room.gameState };
+}
+
+function resetRoomForRematch(code) {
+  const room = rooms[code];
+  if (!room) return { error: 'Room not found' };
+  if (room.players.length !== 2) return { error: 'Need exactly 2 players' };
+  if (!room.gameState || !room.gameState.gameOver) return { error: 'Match still in progress' };
+
+  if (room.gameOverCloseTimer) {
+    clearTimeout(room.gameOverCloseTimer);
+    room.gameOverCloseTimer = null;
+  }
+  if (room.turnTimer) {
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
+  }
+  if (room.roundEndTimer) {
+    clearTimeout(room.roundEndTimer);
+    room.roundEndTimer = null;
+  }
+
+  room.closing = false;
+  room.winnerLogged = false;
+  room.started = false;
+  room.gameState = null;
+  room.roundEndInfo = null;
+  room.lastTimedOutPlayerId = null;
+  room.justDealt = false;
+  room.blitzTimeRemaining = {};
+
+  return { success: true };
 }
 
 function dealRoundStart(room) {
@@ -629,4 +661,4 @@ function scheduleHardCap(code, emitRoomClosed) {
   }, GAME_HARD_CAP_MS);
 }
 
-module.exports = { createRoom, joinRoom, findPublicRoom, startGame, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS };
+module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS };
