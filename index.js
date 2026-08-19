@@ -874,6 +874,8 @@ io.on('connection', (socket) => {
       targetNumber: gs ? gs.targetNumber : null,
       bet: gs ? gs.bet : null,
       killerState: gs ? gs.killerState : null,
+      nextCardHighlight: gs ? getNextCardHighlightInfo(gs) : null,
+      deckSize: gs ? gs.deck.length : null,
       currentPlayerIndex: gs ? gs.currentPlayerIndex : null,
       turnOrder: gs ? gs.turnOrder : null,
       isTutorial: room.isTutorial,
@@ -908,6 +910,12 @@ io.on('connection', (socket) => {
 
 function maskHand(hand) {
   return hand.map(card => card.hidden ? { hidden: true } : card);
+}
+
+function getNextCardHighlightInfo(game) {
+  if (!game || game.deck.length === 0) return null;
+  const topCard = game.deck[game.deck.length - 1];
+  return topCard.highlightMode ? { mode: topCard.highlightMode } : null;
 }
 
 function buildPlayerView(game, viewerId, revealOpponentHand = false, moveHighlights = []) {
@@ -987,6 +995,8 @@ function broadcastGameState(code) {
       timerActive,
       turnRemainingSeconds,
       blitzTimeRemaining: isBlitz ? room.blitzTimeRemaining : null,
+      nextCardHighlight: getNextCardHighlightInfo(game),
+      deckSize: game.deck.length,
       players: room.players.map(p => ({
         id: p.id,
         name: p.name,

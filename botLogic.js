@@ -14,6 +14,10 @@ const BET_CAUTION_PER_POINT = 0.02;
 const BET_TRUMP_EAGERNESS_PER_POINT = 1;
 const MIN_BUST_RISK_THRESHOLD = 0.15;
 const MIN_TRUMP_PLAY_THRESHOLD = -10;
+const MISTAKE_MARGIN_FLOOR = 0.15;
+const DEATH_CAUTION_DISTANCE = 4;
+const DEATH_CAUTION_PER_POINT = 0.03;
+
 
 function getBetPoints(game) {
     return Math.min(Math.max(game.bet - 1, 0), BET_CAUTION_CAP);
@@ -80,6 +84,34 @@ function getRandomBotName(usedNames = []) {
     return name + suffix;
 }
 
+function getDeathCautionFactor(game, playerId) {
+    const distance = getDistanceToLoss(game, playerId);
+    if (distance >= DEATH_CAUTION_DISTANCE) return 0;
+    return (DEATH_CAUTION_DISTANCE - distance) * DEATH_CAUTION_PER_POINT;
+}
+
+const NUMBER_TRUMP_VALUES = {
+    two_card: 2,
+    three_card: 3,
+    four_card: 4,
+    five_card: 5,
+    six_card: 6,
+    seven_card: 7,
+};
+
+function valueKnownInPlay(game, playerId, value, memory) {
+    const player = game.players[playerId];
+    if (player.hand.some(c => c.value === value)) return true;
+
+    const opponentId = getOpponentId(game, playerId);
+    const opponent = game.players[opponentId];
+    if (opponent.hand.some(c => !c.hidden && c.value === value)) return true;
+
+    if (memory?.knownOpponentHiddenValues?.has(value)) return true;
+
+    return false;
+}
+
 function getUnseenValues(game, opponentId) {
     const selfId = getOpponentId(game, opponentId);
     const self = game.players[selfId];
@@ -96,6 +128,35 @@ function getUnseenValues(game, opponentId) {
     return unseen;
 }
 
+function getHighlightConstrainedPool(card, unseen) {
+    if (card.highlightMode == null || card.highlightBound == null) return unseen;
+    const constrained = card.highlightMode === 'highest'
+        ? unseen.filter(v => v >= card.highlightBound)
+        : unseen.filter(v => v <= card.highlightBound);
+    return constrained.length > 0 ? constrained : unseen;
+}
+
+function getNextCardHighlight(game) {
+    if (game.deck.length === 0) return null;
+    const topCard = game.deck[game.deck.length - 1];
+    if (topCard.highlightMode == null || topCard.highlightBound == null) return null;
+    return { mode: topCard.highlightMode, bound: topCard.highlightBound };
+}
+
+function getImmediateBustRisk(game, playerId) {
+    const baseBustChance = calculateBustProbability(game, playerId);
+    const nextCardInfo = getNextCardHighlight(game);
+    if (!nextCardInfo) return baseBustChance;
+
+    const player = game.players[playerId];
+    const room = game.targetNumber - getHandValue(player);
+    if (room < 0) return 1;
+
+    if (nextCardInfo.mode === 'highest' && nextCardInfo.bound > room) return 1;
+    if (nextCardInfo.mode === 'lowest' && nextCardInfo.bound <= room) return 0;
+    return baseBustChance;
+}
+
 function estimateHiddenCardValue(targetNumber, visibleTotalSoFar, unseen) {
     if (unseen.length === 0) return AVERAGE_CARD_VALUE;
     const room = targetNumber - visibleTotalSoFar;
@@ -104,15 +165,25 @@ function estimateHiddenCardValue(targetNumber, visibleTotalSoFar, unseen) {
     return pool.reduce((sum, v) => sum + v, 0) / pool.length;
 }
 
-function getEstimatedOpponentTotal(game, opponentId) {
+function getEstimatedOpponentTotal(game, opponentId, memory) {
     const opponent = game.players[opponentId];
-    const unseen = getUnseenValues(game, opponentId);
+    const baseUnseen = getUnseenValues(game, opponentId);
+    const hiddenCards = opponent.hand.filter(c => c.hidden);
+    const knownValues = memory?.knownOpponentHiddenValues;
+    const pinpointedValue = (knownValues && knownValues.size === 1 && hiddenCards.length === 1)
+        ? [...knownValues][0]
+        : null;
 
     let total = 0;
     let visibleRunningTotal = 0;
     for (const card of opponent.hand) {
         if (card.hidden) {
-            total += estimateHiddenCardValue(game.targetNumber, visibleRunningTotal, unseen);
+            if (pinpointedValue !== null) {
+                total += pinpointedValue;
+            } else {
+                const pool = getHighlightConstrainedPool(card, baseUnseen);
+                total += estimateHiddenCardValue(game.targetNumber, visibleRunningTotal, pool);
+            }
         } else {
             total += card.value;
             visibleRunningTotal += card.value;
@@ -122,16 +193,20 @@ function getEstimatedOpponentTotal(game, opponentId) {
 }
 
 // Returns a double from -1 (losing) to +1 (winning)
-function getWinConfidence(game, playerId) {
+function getWinConfidence(game, playerId, memory) {
     const opponentId = getOpponentId(game, playerId);
     const player = game.players[playerId];
-    const opponent = game.players[opponentId];
 
     const ownBust = calculateBustProbability(game, playerId);
     const oppBust = calculateBustProbability(game, opponentId);
 
-    const ownTotal = getHandValue(player);
-    const opponentEstimatedTotal = getEstimatedOpponentTotal(game, opponentId);
+    let ownTotal = getHandValue(player);
+    if (memory?.turnIntent === 'hit' && game.deck.length > 0) {
+        const avgDrawValue = game.deck.reduce((sum, c) => sum + c.value, 0) / game.deck.length;
+        ownTotal += avgDrawValue;
+    }
+
+    const opponentEstimatedTotal = getEstimatedOpponentTotal(game, opponentId, memory);
 
     const totalDiff = Math.max(-1, Math.min(1, (opponentEstimatedTotal - ownTotal) / game.targetNumber));
     const bustDiff = oppBust - ownBust;
@@ -139,19 +214,17 @@ function getWinConfidence(game, playerId) {
     return Math.max(-1, Math.min(1, totalDiff * 0.5 + bustDiff));
 }
 
-function scoreOpponentTableTrumpThreat(game, playerId, tableTrump) {
+function scoreOpponentTableTrumpThreat(game, playerId, tableTrump, memory) {
     if (typeof tableTrump.betDelta === 'number') {
-        const confidence = getWinConfidence(game, playerId);
+        const confidence = getWinConfidence(game, playerId, memory);
         return -confidence * Math.sign(tableTrump.betDelta) * Math.abs(tableTrump.betDelta) * 10;
     }
-    if (typeof tableTrump.targetValue === 'number') {
-        return 10;
-    }
+    if (typeof tableTrump.targetValue === 'number') return 10;
     return 8;
 }
 
-function scoreNumberCardTrump(game, playerId, value) {
-    if (valueExistsInEitherHand(game, value)) return -Infinity;
+function scoreNumberCardTrump(game, playerId, value, memory) {
+    if (valueKnownInPlay(game, playerId, value, memory)) return -Infinity;
     const player = game.players[playerId];
     const newTotal = getHandValue(player) + value;
     if (newTotal > game.targetNumber) return -50;
@@ -159,13 +232,13 @@ function scoreNumberCardTrump(game, playerId, value) {
     return 25 - remaining;
 }
 
-function scoreBetChangerTrump(game, playerId, betDelta) {
-    const confidence = getWinConfidence(game, playerId);
+function scoreBetChangerTrump(game, playerId, betDelta, memory) {
+    const confidence = getWinConfidence(game, playerId, memory);
     return confidence * Math.sign(betDelta) * Math.abs(betDelta) * 10;
 }
 
-function scoreBloodshedTrump(game, playerId) {
-    return scoreBetChangerTrump(game, playerId, 1) + 8;
+function scoreBloodshedTrump(game, playerId, memory) {
+    return scoreBetChangerTrump(game, playerId, 1, memory) + 8;
 }
 
 function scoreGoForTrump(game, playerId, targetValue) {
@@ -205,7 +278,7 @@ function scoreRemoveTrump(game, playerId) {
     return 20 - room;
 }
 
-function scoreExchangeTrump(game, playerId) {
+function scoreExchangeTrump(game, playerId, memory) {
     const opponentId = getOpponentId(game, playerId);
     const player = game.players[playerId];
     const opponent = game.players[opponentId];
@@ -213,29 +286,46 @@ function scoreExchangeTrump(game, playerId) {
 
     const myCard = player.hand[player.hand.length - 1];
     const theirCard = opponent.hand[opponent.hand.length - 1];
-    const theirEstimatedValue = theirCard.hidden ? AVERAGE_CARD_VALUE : theirCard.value;
+    let theirEstimatedValue = theirCard.value;
+    if (theirCard.hidden) {
+        const knownValues = memory?.knownOpponentHiddenValues;
+        if (knownValues && knownValues.size === 1) {
+            theirEstimatedValue = [...knownValues][0];
+        } else {
+            const pool = getHighlightConstrainedPool(theirCard, getUnseenValues(game, opponentId));
+            theirEstimatedValue = pool.reduce((sum, v) => sum + v, 0) / pool.length;
+        }
+    }
 
     const newTotal = getHandValue(player) - myCard.value + theirEstimatedValue;
     if (newTotal > game.targetNumber) return -30;
-
     return (myCard.value - theirEstimatedValue) * 3;
 }
 
-function scoreHushTrump(game, playerId) {
+const HUSH_FOLLOWUP_IDS = new Set(['spotlight', 'lowlight', 'perfect_draw', 'two_card', 'three_card', 'four_card', 'five_card', 'six_card', 'seven_card']);
+const HUSH_FOLLOWUP_BONUS = 10;
+
+function scoreHushTrump(game, playerId, memory) {
     const bustChance = calculateBustProbability(game, playerId);
     if (bustChance > 0.5) return -20;
     const player = game.players[playerId];
     const opponentId = getOpponentId(game, playerId);
-    const opponent = game.players[opponentId];
     const ownTotal = getHandValue(player);
-    const opponentEstimatedTotal = getEstimatedOpponentTotal(game, opponentId);
-    return ownTotal < opponentEstimatedTotal ? 12 : -5;
+    const opponentEstimatedTotal = getEstimatedOpponentTotal(game, opponentId, memory);
+
+    let score = ownTotal < opponentEstimatedTotal ? 12 : -5;
+
+    const playedThisTurn = memory?.trumpsPlayedThisTurn ?? [];
+    if (playedThisTurn.some(id => HUSH_FOLLOWUP_IDS.has(id))) {
+        score += HUSH_FOLLOWUP_BONUS;
+    }
+    return score;
 }
 
 function scorePerfectDrawTrump(game, playerId) {
     const player = game.players[playerId];
     const room = game.targetNumber - getHandValue(player);
-    if (room < 0) return -Infinity;
+    if (room < MAX_CARD_VALUE) return -Infinity;
     const candidates = game.deck.filter(c => c.value <= room);
     return candidates.length === 0 ? -Infinity : 25;
 }
@@ -286,28 +376,28 @@ function scoreMulliganTrump(game, playerId) {
     return (hiddenCard.value - AVERAGE_CARD_VALUE) * 4;
 }
 
-function scoreDestroyTrump(game, playerId) {
+function scoreDestroyTrump(game, playerId, memory) {
     const opponentId = getOpponentId(game, playerId);
     const opponent = game.players[opponentId];
     if (opponent.tableTrumps.length === 0) return -Infinity;
     const target = opponent.tableTrumps[opponent.tableTrumps.length - 1];
-    return scoreOpponentTableTrumpThreat(game, playerId, target) + 3;
+    return scoreOpponentTableTrumpThreat(game, playerId, target, memory) + 3;
 }
 
-function scoreSnatchTrump(game, playerId) {
+function scoreSnatchTrump(game, playerId, memory) {
     const opponentId = getOpponentId(game, playerId);
     const opponent = game.players[opponentId];
     if (opponent.tableTrumps.length === 0) return -Infinity;
     const target = opponent.tableTrumps[opponent.tableTrumps.length - 1];
-    return scoreOpponentTableTrumpThreat(game, playerId, target) + 10;
+    return scoreOpponentTableTrumpThreat(game, playerId, target, memory) + 10;
 }
 
-function scoreReincarnationTrump(game, playerId) {
-    const player = game.players[playerId]
+function scoreReincarnationTrump(game, playerId, memory) {
+    const player = game.players[playerId];
     if (player.tableTrumps.length === 0) return -Infinity;
     const own = player.tableTrumps[player.tableTrumps.length - 1];
     if (typeof own.betDelta === 'number') {
-        const confidence = getWinConfidence(game, playerId);
+        const confidence = getWinConfidence(game, playerId, memory);
         const helpingUs = confidence * Math.sign(own.betDelta);
         return helpingUs > 0.15 ? -10 : 12;
     }
@@ -347,7 +437,9 @@ function scoreUnderhandTrump(game, playerId) {
 
 function scoreSecondChanceTrump(game, playerId) {
     const bustChance = calculateBustProbability(game, playerId);
-    return 10 + bustChance * 15;
+    const distance = getDistanceToLoss(game, playerId);
+    const deathUrgency = Math.max(0, DEATH_CAUTION_DISTANCE - distance) * 3;
+    return 10 + bustChance * 15 + deathUrgency;
 }
 
 function scoreBlessTrump(game, playerId) {
@@ -355,34 +447,34 @@ function scoreBlessTrump(game, playerId) {
     return 30 - distance;
 }
 
-function scoreTrumpPlay(game, playerId, trump) {
+function scoreTrumpPlay(game, playerId, trump, memory) {
     switch (trump.id) {
-        case 'two_card': return scoreNumberCardTrump(game, playerId, 2);
-        case 'three_card': return scoreNumberCardTrump(game, playerId, 3);
-        case 'four_card': return scoreNumberCardTrump(game, playerId, 4);
-        case 'five_card': return scoreNumberCardTrump(game, playerId, 5);
-        case 'six_card': return scoreNumberCardTrump(game, playerId, 6);
-        case 'seven_card': return scoreNumberCardTrump(game, playerId, 7);
-        case 'one_up': return scoreBetChangerTrump(game, playerId, 1);
-        case 'two_up': return scoreBetChangerTrump(game, playerId, 2);
-        case 'shield': return scoreBetChangerTrump(game, playerId, -1);
-        case 'shield_plus': return scoreBetChangerTrump(game, playerId, -2);
-        case 'bloodshed': return scoreBloodshedTrump(game, playerId);
+        case 'two_card': return scoreNumberCardTrump(game, playerId, 2, memory);
+        case 'three_card': return scoreNumberCardTrump(game, playerId, 3, memory);
+        case 'four_card': return scoreNumberCardTrump(game, playerId, 4, memory);
+        case 'five_card': return scoreNumberCardTrump(game, playerId, 5, memory);
+        case 'six_card': return scoreNumberCardTrump(game, playerId, 6, memory);
+        case 'seven_card': return scoreNumberCardTrump(game, playerId, 7, memory);
+        case 'one_up': return scoreBetChangerTrump(game, playerId, 1, memory);
+        case 'two_up': return scoreBetChangerTrump(game, playerId, 2, memory);
+        case 'shield': return scoreBetChangerTrump(game, playerId, -1, memory);
+        case 'shield_plus': return scoreBetChangerTrump(game, playerId, -2, memory);
+        case 'bloodshed': return scoreBloodshedTrump(game, playerId, memory);
         case 'go_for_seventeen': return scoreGoForTrump(game, playerId, 17);
         case 'go_for_twenty_four': return scoreGoForTrump(game, playerId, 24);
         case 'go_for_twenty_seven': return scoreGoForTrump(game, playerId, 27);
         case 'return': return scoreReturnTrump(game, playerId);
         case 'remove': return scoreRemoveTrump(game, playerId);
-        case 'exchange': return scoreExchangeTrump(game, playerId);
-        case 'hush': return scoreHushTrump(game, playerId);
+        case 'exchange': return scoreExchangeTrump(game, playerId, memory);
+        case 'hush': return scoreHushTrump(game, playerId, memory);
         case 'perfect_draw': return scorePerfectDrawTrump(game, playerId);
         case 'refresh': return scoreRefreshTrump(game, playerId);
         case 'disservice': return scoreDisserviceTrump(game, playerId);
         case 'misdeal': return scoreMisdealTrump(game, playerId);
         case 'mulligan': return scoreMulliganTrump(game, playerId);
-        case 'destroy': return scoreDestroyTrump(game, playerId);
-        case 'snatch': return scoreSnatchTrump(game, playerId);
-        case 'reincarnation': return scoreReincarnationTrump(game, playerId);
+        case 'destroy': return scoreDestroyTrump(game, playerId, memory);
+        case 'snatch': return scoreSnatchTrump(game, playerId, memory);
+        case 'reincarnation': return scoreReincarnationTrump(game, playerId, memory);
         case 'charity': return scoreCharityTrump(game, playerId);
         case 'friendship': return scoreFriendshipTrump(game, playerId);
         case 'spotlight': return scoreSpotlightTrump(game, playerId);
@@ -394,12 +486,12 @@ function scoreTrumpPlay(game, playerId, trump) {
     }
 }
 
-function chooseBestTrumpIndex(game, playerId, threshold) {
+function chooseBestTrumpIndex(game, playerId, threshold, memory) {
     const player = game.players[playerId];
     let bestIndex = -1;
     let bestScore = threshold;
     player.trumps.forEach((trump, index) => {
-        const score = scoreTrumpPlay(game, playerId, trump);
+        const score = scoreTrumpPlay(game, playerId, trump, memory);
         if (score > bestScore) {
             bestScore = score;
             bestIndex = index;
@@ -443,11 +535,14 @@ function getBotTrumpPlays(game, playerId) {
     return playBotTrumps(game, playerId, threshold);
 }
 
-function getBotTrumpThreshold(game, playerId) {
+function getBotTrumpThreshold(game, playerId, memory) {
     const isBlitz = game.matchConfig.gameModes.includes('blitz');
-    const mistakeChance = isBlitz ? TRUMP_MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : TRUMP_MISTAKE_CHANCE;
+    const baseMistakeChance = isBlitz ? TRUMP_MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : TRUMP_MISTAKE_CHANCE;
     const betPoints = getBetPoints(game);
     const eagerThreshold = Math.max(MIN_TRUMP_PLAY_THRESHOLD, TRUMP_PLAY_THRESHOLD - betPoints * BET_TRUMP_EAGERNESS_PER_POINT);
+
+    const confidenceMargin = Math.abs(getWinConfidence(game, playerId, memory));
+    const mistakeChance = getMistakeChance(baseMistakeChance, confidenceMargin);
 
     if (Math.random() < mistakeChance) {
         if (Math.random() < 0.5) return null;
@@ -459,31 +554,44 @@ function getBotTrumpThreshold(game, playerId) {
     return eagerThreshold + jitter;
 }
 
-function calculateBestMove(game, playerId, thresholdOverride) {
+function calculateBestMove(game, playerId, thresholdOverride, memory) {
     const player = game.players[playerId];
-    if (isBusted(player, game.targetNumber)) return { action: 'stand' };
+    if (isBusted(player, game.targetNumber)) return { action: 'stand', margin: 1 };
 
     const opponentId = getOpponentId(game, playerId);
-    const opponent = game.players[opponentId];
-
     const ownTotal = getHandValue(player);
-    const bustChance = calculateBustProbability(game, playerId);
-    const opponentEstimatedTotal = getEstimatedOpponentTotal(game, opponentId);
+    const bustChance = getImmediateBustRisk(game, playerId);
+    const opponentEstimatedTotal = getEstimatedOpponentTotal(game, opponentId, memory);
 
     const threshold = thresholdOverride ?? BUST_RISK_THRESHOLD;
     const shouldHit = bustChance <= threshold || ownTotal < opponentEstimatedTotal;
 
-    return { action: shouldHit ? 'hit' : 'stand' };
+    const bustMargin = Math.abs(bustChance - threshold);
+    const totalMargin = Math.abs(ownTotal - opponentEstimatedTotal) / game.targetNumber;
+    const margin = Math.min(1, bustMargin + totalMargin);
+
+    return { action: shouldHit ? 'hit' : 'stand', margin };
 }
 
-function getBotPlay(game, playerId) {
+function getMistakeChance(baseChance, margin) {
+    const factor = Math.max(MISTAKE_MARGIN_FLOOR, 1 - margin * 2);
+    return baseChance * factor;
+}
+
+function getBotIntent(game, playerId, memory) {
     const jitter = (Math.random() * 2 - 1) * THRESHOLD_JITTER;
     const betPoints = getBetPoints(game);
-    const cautiousThreshold = Math.max(MIN_BUST_RISK_THRESHOLD, BUST_RISK_THRESHOLD - betPoints * BET_CAUTION_PER_POINT);
-    const move = calculateBestMove(game, playerId, cautiousThreshold + jitter);
+    const deathCaution = getDeathCautionFactor(game, playerId);
+    const cautiousThreshold = Math.max(MIN_BUST_RISK_THRESHOLD, BUST_RISK_THRESHOLD - betPoints * BET_CAUTION_PER_POINT - deathCaution);
+    return calculateBestMove(game, playerId, cautiousThreshold + jitter, memory);
+}
+
+function getBotPlay(game, playerId, memory) {
+    const move = getBotIntent(game, playerId, memory);
 
     const isBlitz = game.matchConfig.gameModes.includes('blitz');
-    const mistakeChance = isBlitz ? MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : MISTAKE_CHANCE
+    const baseMistakeChance = isBlitz ? MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : MISTAKE_CHANCE;
+    const mistakeChance = getMistakeChance(baseMistakeChance, move.margin);
 
     if (Math.random() < mistakeChance) {
         return { action: move.action === 'hit' ? 'stand' : 'hit' };
@@ -491,4 +599,4 @@ function getBotPlay(game, playerId) {
     return move;
 }
 
-module.exports = { calculateBestMove, getBotPlay, calculateBestTrumpPlays, getBotTrumpPlays, getRandomBotName, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN };
+module.exports = { calculateBestMove, getBotPlay, getBotIntent, calculateBestTrumpPlays, getBotTrumpPlays, getRandomBotName, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN, NUMBER_TRUMP_VALUES };

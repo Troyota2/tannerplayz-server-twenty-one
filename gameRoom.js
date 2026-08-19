@@ -1,5 +1,5 @@
 const { getOpponentId, initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult, getTrumpDisplayInfo } = require('./gameLogic');
-const { getBotPlay, getRandomBotName, calculateBestMove, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN } = require('./botLogic');
+const { getBotPlay, getBotIntent, getRandomBotName, calculateBestMove, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN, NUMBER_TRUMP_VALUES } = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
 
@@ -41,6 +41,7 @@ function createRoom(isPublic = false, perfectBotPlays = false, timerEnabled = tr
     closing: false,
     hardCapTimer: null,
     blitzTimeRemaining: {},
+    botMemory: {},
   };
 
   return rooms[code];
@@ -129,11 +130,13 @@ function resetRoomForRematch(code) {
   room.lastTimedOutPlayerId = null;
   room.justDealt = false;
   room.blitzTimeRemaining = {};
+  room.botMemory = {};
 
   return { success: true };
 }
 
 function dealRoundStart(room) {
+  room.botMemory = {};
   const game = room.gameState;
   startRound(game);
   determineStartingPlayer(game);
@@ -227,8 +230,10 @@ function handlePlayTrump(code, socketId, trumpIndex, onStateUpdate) {
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
 
-  const result = playTrump(room.gameState, player.id, trumpIndex);
+    const result = playTrump(room.gameState, player.id, trumpIndex);
   if (!result.success) return { error: result.reason };
+
+  recordTrumpOutcome(room, room.gameState, result);
 
   if (room.gameState.matchConfig.gameModes.includes('blitz')) {
     recordBlitzTimeUsage(room, player.id);
@@ -466,20 +471,28 @@ function triggerBotTurns(code, onStateUpdate) {
     const gs = room.gameState;
     if (!gs || gs.gameOver) return;
 
-    const threshold = room.perfectBotPlays ? 0 : getBotTrumpThreshold(gs, currentPlayerId);
+    if (!room.botMemory[currentPlayerId]) room.botMemory[currentPlayerId] = {};
+    const memory = room.botMemory[currentPlayerId];
+    memory.trumpsPlayedThisTurn = [];
+    memory.turnIntent = room.perfectBotPlays
+      ? calculateBestMove(gs, currentPlayerId, undefined, memory).action
+      : getBotIntent(gs, currentPlayerId, memory).action;
+
+    const threshold = room.perfectBotPlays ? 0 : getBotTrumpThreshold(gs, currentPlayerId, memory);
     if (threshold === null) {
       finishBotTurn(code, onStateUpdate, currentPlayerId);
       return;
     }
 
-    playNextBotTrump(code, onStateUpdate, currentPlayerId, threshold, 0);
+    playNextBotTrump(code, onStateUpdate, currentPlayerId, threshold, 0, memory);
   }, initialDelay);
 }
 
-function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard) {
+function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard, memory) {
   const room = rooms[code];
   if (!room || !room.gameState || room.gameState.gameOver || room.closing) return;
   const gs = room.gameState;
+  const botMemory = memory || room.botMemory[playerId];
 
   const player = gs.players[playerId];
   if (!player || player.trumps.length === 0 || guard >= MAX_TRUMPS_PER_TURN) {
@@ -487,14 +500,20 @@ function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard) {
     return;
   }
 
-  const index = chooseBestTrumpIndex(gs, playerId, threshold);
+  const index = chooseBestTrumpIndex(gs, playerId, threshold, botMemory);
   if (index === -1) {
     finishBotTurn(code, onStateUpdate, playerId);
     return;
   }
 
-  const result = playTrump(gs, playerId, index);
+    const result = playTrump(gs, playerId, index);
   onStateUpdate(code);
+  recordTrumpOutcome(room, gs, result);
+
+  if (result.success && botMemory) {
+    if (!botMemory.trumpsPlayedThisTurn) botMemory.trumpsPlayedThisTurn = [];
+    botMemory.trumpsPlayedThisTurn.push(result.trump.id);
+  }
 
   if (!result.success) {
     finishBotTurn(code, onStateUpdate, playerId);
@@ -502,18 +521,52 @@ function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard) {
   }
 
   setTimeout(() => {
-    playNextBotTrump(code, onStateUpdate, playerId, threshold, guard + 1);
+    playNextBotTrump(code, onStateUpdate, playerId, threshold, guard + 1, botMemory);
   }, BOT_TRUMP_STEP_DELAY_MS);
+}
+
+function recordTrumpOutcome(room, gs, playResult) {
+  if (!playResult.success) return;
+  const { trump, result } = playResult;
+  if (!trump || !result) return;
+
+  let missedValue = null;
+  if (result.success === false && result.reason === 'value_already_in_play') {
+    missedValue = NUMBER_TRUMP_VALUES[trump.id];
+  } else if (trump.id === 'perfect_draw' && result.success && result.wasExact === false
+             && result.room >= 1 && result.room <= 11) {
+    missedValue = result.room;
+  }
+  if (missedValue == null) return;
+
+  for (const candidateId of gs.turnOrder) {
+    const candidate = room.players.find(p => p.id === candidateId);
+    if (!candidate || !candidate.isBot) continue;
+
+    const selfHand = gs.players[candidateId];
+    if (selfHand.hand.some(c => c.value === missedValue)) continue;
+
+    const otherId = getOpponentId(gs, candidateId);
+    const otherHand = gs.players[otherId];
+    if (otherHand.hand.some(c => !c.hidden && c.value === missedValue)) continue;
+
+    if (!room.botMemory[candidateId]) room.botMemory[candidateId] = {};
+    if (!room.botMemory[candidateId].knownOpponentHiddenValues) {
+      room.botMemory[candidateId].knownOpponentHiddenValues = new Set();
+    }
+    room.botMemory[candidateId].knownOpponentHiddenValues.add(missedValue);
+  }
 }
 
 function finishBotTurn(code, onStateUpdate, playerId) {
   const room = rooms[code];
   if (!room || !room.gameState || room.gameState.gameOver || room.closing) return;
   const gs = room.gameState;
+  const memory = room.botMemory[playerId];
 
   const decision = room.perfectBotPlays
-    ? calculateBestMove(gs, playerId)
-    : getBotPlay(gs, playerId);
+    ? calculateBestMove(gs, playerId, undefined, memory)
+    : getBotPlay(gs, playerId, memory);
 
   let result = decision.action === 'hit'
     ? hit(gs, playerId)

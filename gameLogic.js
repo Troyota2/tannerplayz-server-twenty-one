@@ -389,7 +389,7 @@ function resolvePerfectDrawTrump(game, playerId) {
   const best = candidates.reduce((a, b) => (b.value > a.value ? b : a));
   const card = findAndRemoveCardFromDeck(game, best.value);
   player.hand.push({ ...card, hidden: false });
-  return { success: true, card };
+  return { success: true, card, room, wasExact: card.value === room };
 }
 
 function resolveRefreshTrump(game, playerId) {
@@ -471,7 +471,7 @@ function resolveMulliganTrump(game, playerId) {
   }
 
   const oldCard = player.hand[handIndex];
-  const newCard = game.deck.pop();
+  const newCard = getNextCard(game);
 
   player.hand[handIndex] = { ...newCard, hidden: true };
   game.deck.push({ ...oldCard });
@@ -569,9 +569,16 @@ function resolveHighlightTrump(game, playerId, mode) {
   const targetCard = mode === 'highest'
     ? opponent.hand.reduce((a, b) => (b.value > a.value ? b : a))
     : opponent.hand.reduce((a, b) => (b.value < a.value ? b : a));
-  
+
+  const otherValues = opponent.hand
+    .filter(c => c !== targetCard)
+    .map(c => c.value);
+
   targetCard.highlightedBy = playerId;
-  targetCard.highlightType = mode === 'highest' ? 'spotlight' : 'lowlight';
+  targetCard.highlightMode = mode;
+  targetCard.highlightBound = otherValues.length > 0
+    ? (mode === 'highest' ? Math.max(...otherValues) : Math.min(...otherValues))
+    : null;
 
   return { success: true, opponentId, targetCard };
 }
@@ -677,7 +684,9 @@ function startRound(game) {
 
 function getNextCard(game) {
   if (game.deck.length === 0) return null;
-  return game.deck.pop();
+  const card = game.deck.pop();
+  const { highlightedBy, highlightMode, highlightBound, ...cleanCard } = card;
+  return cleanCard;
 }
 
 function determineStartingPlayer(game) {
@@ -994,7 +1003,9 @@ function getBombDistanceToLoss(game, playerId) {
 function findAndRemoveCardFromDeck(game, value) {
   const index = game.deck.findIndex(card => card.value === value);
   if (index === -1) return null;
-  return game.deck.splice(index, 1)[0];
+  const card = game.deck.splice(index, 1)[0];
+  const { highlightedBy, highlightMode, highlightBound, ...cleanCard } = card;
+  return cleanCard;
 }
 
 function insertCardAtRandomDeckPosition(game, card) {
