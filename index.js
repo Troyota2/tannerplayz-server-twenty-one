@@ -957,11 +957,16 @@ function broadcastGameState(code) {
   const lastTrumpPlays = (game.trumpPlayEvents || []).map(event => ({
     playerId: event.playerId,
     trump: getTrumpDisplayInfo(game, event.trump),
+    success: event.success,
+    wasExact: event.wasExact ?? null,
   }));
   game.trumpPlayEvents = [];
 
   const moveHighlights = game.pendingMoveHighlights || [];
   game.pendingMoveHighlights = [];
+
+  const secondChanceEvents = game.pendingSecondChanceEvents || [];
+  game.pendingSecondChanceEvents = [];
 
   const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
   const timerActive = availablePlayers >= 2 && room.timerEnabled && !game.gameOver;
@@ -992,6 +997,7 @@ function broadcastGameState(code) {
       standAgainNotice: game.standAgainNotice || null,
       lastTimedOutPlayerId: room.lastTimedOutPlayerId,
       lastTrumpPlays,
+      secondChanceEvents,
       dealSequence: justDealt ? game.dealSequence : null,
       roundEndInfo: room.roundEndInfo,
       timerActive,

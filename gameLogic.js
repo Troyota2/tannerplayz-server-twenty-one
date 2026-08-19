@@ -193,6 +193,7 @@ function initializeGameState(player1Info, player2Info, matchConfig) {
     trumpPlayEvents: [],
     pendingTrumpToastEvents: [],
     pendingMoveHighlights: [],
+    pendingSecondChanceEvents: [],
     standAgainNotice: null,
   };
 }
@@ -580,6 +581,8 @@ function resolveHighlightTrump(game, playerId, mode) {
     ? (mode === 'highest' ? Math.max(...otherValues) : Math.min(...otherValues))
     : null;
 
+  game.pendingMoveHighlights.push({ playerId: opponentId, index: opponent.hand.indexOf(targetCard) });
+
   return { success: true, opponentId, targetCard };
 }
 
@@ -727,6 +730,13 @@ function hit(game, playerId) {
   let secondChanceResult = null;
   if (isBusted(player, game.targetNumber)) {
     secondChanceResult = applySecondChance(game, playerId);
+    if (secondChanceResult.triggered) {
+      game.pendingSecondChanceEvents.push({
+        savedPlayerId: playerId,
+        cardValue: secondChanceResult.cardReturned ? secondChanceResult.cardReturned.value : null,
+        consumedFrom: secondChanceResult.consumedFrom,
+      });
+    }
   }
 
   let trumpDrawn = null;
@@ -794,6 +804,11 @@ function playTrump(game, playerId, trumpIndex) {
 
   player.trumps.splice(trumpIndex, 1);
   const result = resolveTrump(game, playerId, trump);
+  const lastTrumpEvent = game.trumpPlayEvents[game.trumpPlayEvents.length - 1];
+  if (lastTrumpEvent) {
+    lastTrumpEvent.success = result.success;
+    lastTrumpEvent.wasExact = result.wasExact ?? null;
+  }
   if (game.matchConfig.gameModes.includes('cipher')) {
     game.revealedTrumpIds.add(trump.id);
   }
@@ -820,7 +835,7 @@ function resolveRound(game) {
   const p1 = game.players[p1Id];
   const p2 = game.players[p2Id];
 
-  applyUnderhandEndOfRound(game);
+  const underhandDraws = applyUnderhandEndOfRound(game);
 
   let loserId = null; // null means tie
 
@@ -850,7 +865,7 @@ function resolveRound(game) {
   game.lastRoundWinnerId = loserId === null ? null : (loserId === p1Id ? p2Id : p1Id);
   game.roundNumber++;
 
-  return { loserId, tie: loserId === null };
+    return { loserId, tie: loserId === null, underhandDraws };
 }
 
 function applyKillerResult(game, loserId) {

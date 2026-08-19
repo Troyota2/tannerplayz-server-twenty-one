@@ -679,10 +679,10 @@ function handleRoundEnd(code, onStateUpdate) {
   const room = rooms[code];
   const game = room.gameState;
 
-  const { loserId, tie } = resolveRound(game);
+  const { loserId, tie, underhandDraws } = resolveRound(game);
   const killerResult = applyKillerResult(game, loserId);
 
-  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult };
+  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
 
   if (onStateUpdate) onStateUpdate(code);
 
