@@ -909,7 +909,9 @@ io.on('connection', (socket) => {
 });
 
 function maskHand(hand) {
-  return hand.map(card => card.hidden ? { hidden: true } : card);
+  return hand.map(card => card.hidden
+    ? { hidden: true, highlightedBy: card.highlightedBy || null, highlightMode: card.highlightMode || null }
+    : card);
 }
 
 function getNextCardHighlightInfo(game) {
