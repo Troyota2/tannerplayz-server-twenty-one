@@ -14,7 +14,6 @@ const BET_CAUTION_PER_POINT = 0.02;
 const BET_TRUMP_EAGERNESS_PER_POINT = 1;
 const MIN_BUST_RISK_THRESHOLD = 0.15;
 const MIN_TRUMP_PLAY_THRESHOLD = -10;
-const MISTAKE_MARGIN_FLOOR = 0.15;
 const DEATH_CAUTION_DISTANCE = 4;
 const DEATH_CAUTION_PER_POINT = 0.03;
 
@@ -574,7 +573,7 @@ function calculateBestMove(game, playerId, thresholdOverride, memory) {
 }
 
 function getMistakeChance(baseChance, margin) {
-    const factor = Math.max(MISTAKE_MARGIN_FLOOR, 1 - margin * 2);
+    const factor = Math.max(0, 1 - margin * 2);
     return baseChance * factor;
 }
 
