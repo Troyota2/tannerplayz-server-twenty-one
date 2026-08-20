@@ -748,7 +748,8 @@ io.on('connection', (socket) => {
     const room = getRoom(upperCode);
     if (!room) { socket.emit('error', 'Room no longer available'); return; }
     const requester = room.players.find(p => p.socketId === socket.id);
-    if (!requester || requester.id !== room.hostId) { socket.emit('error', 'Only the host can start a rematch'); return; }
+    if (!requester) { socket.emit('error', 'Room no longer available'); return; }
+    if (!room.isPublic && requester.id !== room.hostId) { socket.emit('error', 'Only the host can start a rematch'); return; }
 
     const result = resetRoomForRematch(upperCode);
     if (result.error) { socket.emit('error', result.error); return; }
