@@ -588,6 +588,10 @@ function getBotIntent(game, playerId, memory) {
 
 function getBotPlay(game, playerId, memory) {
     const move = getBotIntent(game, playerId, memory);
+    const player = game.players[playerId];
+    if (isBusted(player, game.targetNumber)) {
+        return move;
+    }
 
     const isBlitz = game.matchConfig.gameModes.includes('blitz');
     const baseMistakeChance = isBlitz ? MISTAKE_CHANCE + BLITZ_MISTAKE_BONUS : MISTAKE_CHANCE;
