@@ -10,6 +10,7 @@ const BLITZ_BASE_TIME_MS = 45000;
 const BLITZ_TRUMP_BONUS_MS = 10000;
 const TRUMP_TOAST_GRACE_MS = 2500;
 const BOT_TRUMP_STEP_DELAY_MS = TRUMP_TOAST_GRACE_MS;
+const KILLER_TYPES = ['saw', 'chair', 'bomb'];
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -42,6 +43,7 @@ function createRoom(isPublic = false, perfectBotPlays = false, timerEnabled = tr
     hardCapTimer: null,
     blitzTimeRemaining: {},
     botMemory: {},
+    killerVotes: {},
   };
 
   return rooms[code];
@@ -78,6 +80,30 @@ function joinRoom(code, playerName, socketId, token = null, deviceId = null) {
   if (room.players.length === 1) room.hostId = player.id;
   room.lastActivity = Date.now();
   return { success: true, player, room };
+}
+
+function castKillerBan(code, playerId, killerType) {
+  const room = rooms[code];
+  if (!room) return { error: 'Room not found' };
+  if (!room.isPublic) return { error: 'This room does not use killer voting' };
+  if (room.started) return { error: 'Game already started' };
+  if (!KILLER_TYPES.includes(killerType)) return { error: 'Invalid killer type' };
+  if (!room.players.some(p => p.id === playerId)) return { error: 'Not in this room' };
+
+  room.killerVotes[playerId] = killerType;
+
+  const voterIds = room.players.map(p => p.id);
+  const allVoted = voterIds.length === 2 && voterIds.every(id => room.killerVotes[id] !== undefined);
+  if (!allVoted) {
+    return { success: true, resolved: false };
+  }
+
+  const banned = new Set(voterIds.map(id => room.killerVotes[id]));
+  let remaining = KILLER_TYPES.filter(k => !banned.has(k));
+  if (remaining.length === 0) remaining = KILLER_TYPES; // safety net, shouldn't happen
+  const resolvedKiller = remaining[Math.floor(Math.random() * remaining.length)];
+
+  return { success: true, resolved: true, killerType: resolvedKiller };
 }
 
 function findPublicRoom() {
@@ -131,6 +157,7 @@ function resetRoomForRematch(code) {
   room.justDealt = false;
   room.blitzTimeRemaining = {};
   room.botMemory = {};
+  room.killerVotes = {};
 
   return { success: true };
 }
@@ -714,4 +741,4 @@ function scheduleHardCap(code, emitRoomClosed) {
   }, GAME_HARD_CAP_MS);
 }
 
-module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS };
+module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, };

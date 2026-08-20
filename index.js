@@ -1,7 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS } = require('./gameRoom');
+const { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, } = require('./gameRoom');
 const { getOpponentId, stand, getHandValue, getTrumpDisplayInfo } = require('./gameLogic');
 
 const app = express();
@@ -630,15 +630,19 @@ io.on('connection', (socket) => {
     logActivity(`${requester.name} promoted ${result.player.name} to host in room ${maskCode(code)}`);
   });
 
-  socket.on('fill_and_start', ({code, gameModes = [], killerType = 'saw', initialBet = 1}) => {
+  socket.on('fill_and_start', ({code, gameModes = [], killerType = 'saw', initialBet = 1, perfectBotPlays, timerEnabled}) => {
     const upperCode = code.toUpperCase();
     const room = getRoom(upperCode);
     if (!room) return;
     const requester = room.players.find(p => p.socketId === socket.id);
     if (!requester || requester.id !== room.hostId) return;
 
+    if (room.isPublic) { socket.emit('error', 'Public matches cannot be filled with a bot'); return; }
     if (room.players.length !== 1) { socket.emit('error', 'Need exactly 1 player to fill with a bot'); return; }
     addBot(upperCode);
+
+    room.perfectBotPlays = !!perfectBotPlays;
+    room.timerEnabled = timerEnabled !== undefined ? !!timerEnabled : room.timerEnabled;
 
     const result = startGame(upperCode, gameModes, killerType, room.isTutorial, initialBet);
     if (result.error) { socket.emit('error', result.error); return; }
@@ -663,12 +667,15 @@ io.on('connection', (socket) => {
     logActivity(`${requester.name} filled a bot and started room ${maskCode(upperCode)}`);
   });
 
-  socket.on('start_game', ({ code, gameModes = [], killerType = 'saw', initialBet = 1 }) => {
+  socket.on('start_game', ({ code, gameModes = [], killerType = 'saw', initialBet = 1, perfectBotPlays, timerEnabled }) => {
     const upperCode = code.toUpperCase();
     const room = getRoom(upperCode);
     if (!room) return;
     const requester = room.players.find(p => p.socketId === socket.id);
     if (!requester || requester.id !== room.hostId) { socket.emit('error', 'Only the host can start the game'); return; }
+
+    room.perfectBotPlays = !!perfectBotPlays;
+    room.timerEnabled = timerEnabled !== undefined ? !!timerEnabled : room.timerEnabled;
 
     const result = startGame(upperCode, gameModes, killerType, room.isTutorial, initialBet);
     if (result.error) { socket.emit('error', result.error); return; }
@@ -690,6 +697,50 @@ io.on('connection', (socket) => {
     broadcastGameState(upperCode);
     triggerBotTurns(upperCode, broadcastGameState);
     startTurnTimer(upperCode, broadcastGameState);
+  });
+
+  socket.on('ban_killer', ({ code, killerType }) => {
+    const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
+    if (!room) return;
+    const requester = room.players.find(p => p.socketId === socket.id);
+    if (!requester) return;
+
+    const result = castKillerBan(upperCode, requester.id, killerType);
+    if (result.error) { socket.emit('error', result.error); return; }
+
+    if (!result.resolved) {
+      room.players.forEach(p => {
+        if (p.id !== requester.id && p.socketId) {
+          io.to(p.socketId).emit('killer_vote_opponent_ready');
+        }
+      });
+      return;
+    }
+
+    io.to(upperCode).emit('killer_vote_resolved', { killerType: result.killerType });
+
+    const startResult = startGame(upperCode, [], result.killerType, room.isTutorial, 1);
+    if (startResult.error) { socket.emit('error', startResult.error); return; }
+
+    scheduleHardCap(upperCode, (roomCode, reason) => {
+      io.to(roomCode).emit('room_closed', { reason });
+      logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
+    });
+
+    io.to(upperCode).emit('game_started', {
+      matchConfig: startResult.gameState.matchConfig,
+      targetNumber: startResult.gameState.targetNumber,
+      bet: startResult.gameState.bet,
+      turnOrder: startResult.gameState.turnOrder,
+      timerEnabled: room.timerEnabled,
+      players: room.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
+    });
+
+    broadcastGameState(upperCode);
+    triggerBotTurns(upperCode, broadcastGameState);
+    startTurnTimer(upperCode, broadcastGameState);
+    logActivity(`Matchmade room ${maskCode(upperCode)} started with killer ${result.killerType} (voted)`);
   });
 
   socket.on('rematch', ({ code }) => {
