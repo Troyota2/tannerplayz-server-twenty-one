@@ -524,7 +524,7 @@ io.on('connection', (socket) => {
       return;
     }
     playerName = getUniqueName(playerName, room.players);
-    const result = joinRoom(room.code, playerName, socket.id, token);
+    const result = joinRoom(room.code, playerName, socket.id, token, deviceId);
     if (result.error) {
       socket.emit('error', result.error);
       return;
