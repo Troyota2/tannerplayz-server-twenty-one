@@ -11,6 +11,7 @@ const BLITZ_TRUMP_BONUS_MS = 10000;
 const TRUMP_TOAST_GRACE_MS = 2500;
 const BOT_TRUMP_STEP_DELAY_MS = TRUMP_TOAST_GRACE_MS;
 const KILLER_TYPES = ['saw', 'chair', 'bomb'];
+const KILLER_VOTE_TIME_MS = 20000;
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -44,6 +45,7 @@ function createRoom(isPublic = false, perfectBotPlays = false, timerEnabled = tr
     blitzTimeRemaining: {},
     botMemory: {},
     killerVotes: {},
+    killerVoteTimer: null,
   };
 
   return rooms[code];
@@ -104,6 +106,36 @@ function castKillerBan(code, playerId, killerType) {
   const resolvedKiller = remaining[Math.floor(Math.random() * remaining.length)];
 
   return { success: true, resolved: true, killerType: resolvedKiller };
+}
+
+function startKillerVoteTimer(code, onResolved) {
+  const room = rooms[code];
+  if (!room || !room.isPublic || room.started || room.closing) return;
+  if (room.players.length !== 2) return;
+  if (room.killerVoteTimer) clearTimeout(room.killerVoteTimer);
+
+  room.killerVoteTimer = setTimeout(() => {
+    const r = rooms[code];
+    if (!r || r.started || r.closing) return;
+    r.killerVoteTimer = null;
+    if (r.players.length !== 2) return;
+
+    const voterIds = r.players.map(p => p.id);
+    const banned = new Set(voterIds.map(id => r.killerVotes[id]).filter(Boolean));
+    let remaining = KILLER_TYPES.filter(k => !banned.has(k));
+    if (remaining.length === 0) remaining = KILLER_TYPES;
+    const resolvedKiller = remaining[Math.floor(Math.random() * remaining.length)];
+
+    onResolved(code, resolvedKiller);
+  }, KILLER_VOTE_TIME_MS);
+}
+
+function clearKillerVoteTimer(code) {
+  const room = rooms[code];
+  if (room && room.killerVoteTimer) {
+    clearTimeout(room.killerVoteTimer);
+    room.killerVoteTimer = null;
+  }
 }
 
 function findPublicRoom() {
@@ -741,4 +773,4 @@ function scheduleHardCap(code, emitRoomClosed) {
   }, GAME_HARD_CAP_MS);
 }
 
-module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, };
+module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, startKillerVoteTimer, clearKillerVoteTimer, };

@@ -547,6 +547,10 @@ io.on('connection', (socket) => {
       hostId: room.hostId
     });
 
+    if (room.isPublic && room.players.length === 2) {
+      startKillerVoteTimer(room.code, (c, k) => finalizeKillerVote(c, k, true));
+    }
+
     logActivity(`${playerName} joined room ${maskCode(room.code)}`);
   });
   socket.on('find_match', ({ playerName, token, deviceId }) => {
@@ -560,7 +564,6 @@ io.on('connection', (socket) => {
       socket.emit('find_match_result', { found: false });
       return;
     }
-    // FIX: was `room.players` (undefined), must be `publicRoom.players`
     const isDuplicate = publicRoom.players.some(p => p.deviceId === deviceId);
     if (isDuplicate) {
       return socket.emit('error_message', 'You are already in this room in another tab.');
@@ -588,6 +591,7 @@ io.on('connection', (socket) => {
       player: result.player,
       hostId: publicRoom.hostId
     });
+    startKillerVoteTimer(publicRoom.code, (c, k) => finalizeKillerVote(c, k, true));
     logActivity(`${playerName} joined public matchmaking`);
   });
   socket.on('leave_lobby', (code) => {
@@ -701,6 +705,35 @@ io.on('connection', (socket) => {
     startTurnTimer(upperCode, broadcastGameState);
   });
 
+  function finalizeKillerVote(code, killerType, timedOut) {
+    const room = getRoom(code);
+    if (!room) return;
+
+    io.to(code).emit('killer_vote_resolved', { killerType, timedOut: !!timedOut });
+
+    const startResult = startGame(code, [], killerType, room.isTutorial, 1);
+    if (startResult.error) return;
+
+    scheduleHardCap(code, (roomCode, reason) => {
+      io.to(roomCode).emit('room_closed', { reason });
+      logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
+    });
+
+    io.to(code).emit('game_started', {
+      matchConfig: startResult.gameState.matchConfig,
+      targetNumber: startResult.gameState.targetNumber,
+      bet: startResult.gameState.bet,
+      turnOrder: startResult.gameState.turnOrder,
+      timerEnabled: room.timerEnabled,
+      players: room.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
+    });
+
+    broadcastGameState(code);
+    triggerBotTurns(code, broadcastGameState);
+    startTurnTimer(code, broadcastGameState);
+    logActivity(`Matchmade room ${maskCode(code)} started with killer ${killerType}${timedOut ? ' (vote timed out)' : ' (voted)'}`);
+  }
+
   socket.on('ban_killer', ({ code, killerType }) => {
     const upperCode = code.toUpperCase();
     const room = getRoom(upperCode);
@@ -720,29 +753,8 @@ io.on('connection', (socket) => {
       return;
     }
 
-    io.to(upperCode).emit('killer_vote_resolved', { killerType: result.killerType });
-
-    const startResult = startGame(upperCode, [], result.killerType, room.isTutorial, 1);
-    if (startResult.error) { socket.emit('error', startResult.error); return; }
-
-    scheduleHardCap(upperCode, (roomCode, reason) => {
-      io.to(roomCode).emit('room_closed', { reason });
-      logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
-    });
-
-    io.to(upperCode).emit('game_started', {
-      matchConfig: startResult.gameState.matchConfig,
-      targetNumber: startResult.gameState.targetNumber,
-      bet: startResult.gameState.bet,
-      turnOrder: startResult.gameState.turnOrder,
-      timerEnabled: room.timerEnabled,
-      players: room.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
-    });
-
-    broadcastGameState(upperCode);
-    triggerBotTurns(upperCode, broadcastGameState);
-    startTurnTimer(upperCode, broadcastGameState);
-    logActivity(`Matchmade room ${maskCode(upperCode)} started with killer ${result.killerType} (voted)`);
+    clearKillerVoteTimer(upperCode);
+    finalizeKillerVote(upperCode, result.killerType, false);
   });
 
   socket.on('rematch', ({ code }) => {
