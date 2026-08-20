@@ -1,7 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, } = require('./gameRoom');
+const { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, findActiveRoomForDevice} = require('./gameRoom');
 const { getOpponentId, stand, getHandValue, getTrumpDisplayInfo } = require('./gameLogic');
 
 const app = express();
@@ -477,6 +477,11 @@ io.on('connection', (socket) => {
   console.log(`Player connected: ${socket.id}`);
   socket.on('create_room', ({ playerName, token, deviceId, isPublic, assistMode, isTutorial, perfectBotPlays, timerEnabled }) => {
     const error = isValidUsername(playerName);
+    const activeElsewhere = findActiveRoomForDevice(deviceId);
+    if (activeElsewhere) {
+      socket.emit('error', 'You already have a game in progress elsewhere. Reconnect to that game first.');
+      return;
+    }
     if (error) {
       socket.emit('error', error);
       return;
@@ -501,6 +506,11 @@ io.on('connection', (socket) => {
   });
   socket.on('join_room', ({ code, playerName, token, deviceId }) => {
     const error = isValidUsername(playerName);
+    const activeElsewhere = findActiveRoomForDevice(deviceId);
+    if (activeElsewhere) {
+      socket.emit('error', 'You already have a game in progress elsewhere. Reconnect to that game first.');
+      return;
+    }
     if (error) {
       socket.emit('error', error);
       return;
@@ -556,6 +566,11 @@ io.on('connection', (socket) => {
   });
   socket.on('find_match', ({ playerName, token, deviceId }) => {
     const error = isValidUsername(playerName);
+    const activeElsewhere = findActiveRoomForDevice(deviceId);
+    if (activeElsewhere) {
+      socket.emit('error', 'You already have a game in progress elsewhere. Reconnect to that game first.');
+      return;
+    }
     if (error) {
       socket.emit('error', error);
       return;

@@ -144,6 +144,18 @@ function findPublicRoom() {
   ) || null;
 }
 
+function findActiveRoomForDevice(deviceId) {
+  if (!deviceId) return null;
+  for (const code in rooms) {
+    const room = rooms[code];
+    const player = room.players.find(p => p.deviceId === deviceId);
+    if (player && room.started && room.gameState && !room.gameState.gameOver) {
+      return { room, player };
+    }
+  }
+  return null;
+}
+
 function startGame(code, gameModes, killerType, isTutorial, initialBet = 1) {
   const room = rooms[code];
   if (!room) return { error: 'Room not found' };
@@ -773,4 +785,4 @@ function scheduleHardCap(code, emitRoomClosed) {
   }, GAME_HARD_CAP_MS);
 }
 
-module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, startKillerVoteTimer, clearKillerVoteTimer, };
+module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, startKillerVoteTimer, clearKillerVoteTimer, findActiveRoomForDevice };
