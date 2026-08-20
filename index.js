@@ -513,6 +513,7 @@ io.on('connection', (socket) => {
     const existing = room.players.find(p => p.deviceId === deviceId);
     if (existing) {
       const result = joinRoom(room.code, existing.name, socket.id, token, deviceId);
+      if (result.error) { socket.emit('error', result.error); return; }
       socket.join(room.code);
       socket.emit('join_ack', {
         code: room.code,
