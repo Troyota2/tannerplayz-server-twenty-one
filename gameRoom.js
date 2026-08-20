@@ -673,7 +673,7 @@ function recordBlitzTimeUsage(room, playerId) {
   room.blitzTimeRemaining[playerId] = Math.max(0, (room.blitzTimeRemaining[playerId] ?? BLITZ_BASE_TIME_MS) - elapsed);
 }
 
-const ROUND_END_DELAY_MS = 7000;
+const ROUND_END_DELAY_MS = 9500;
 
 function handleRoundEnd(code, onStateUpdate) {
   const room = rooms[code];
