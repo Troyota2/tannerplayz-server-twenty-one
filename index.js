@@ -518,6 +518,7 @@ io.on('connection', (socket) => {
         code: room.code,
         player: result.player,
         token: result.player.reconnectToken,
+        isPublic: room.isPublic,
       });
       return;
     }
@@ -532,6 +533,7 @@ io.on('connection', (socket) => {
       code: room.code,
       player: result.player,
       token: result.player.reconnectToken,
+      isPublic: room.isPublic,
     });
 
     io.to(room.code).emit('player_joined', {
