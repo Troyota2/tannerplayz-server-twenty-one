@@ -598,6 +598,12 @@ io.on('connection', (socket) => {
       return;
     }
     socket.join(publicRoom.code);
+    socket.emit('find_match_result', {
+      found: true,
+      code: publicRoom.code,
+      player: result.player,
+      hostId: publicRoom.hostId
+    });
     io.to(publicRoom.code).emit('player_joined', {
       players: publicRoom.players.map(p => ({
         id: p.id,
@@ -606,12 +612,6 @@ io.on('connection', (socket) => {
         isBot: p.isBot || false
       })),
       newPlayer: result.player.name,
-      hostId: publicRoom.hostId
-    });
-    socket.emit('find_match_result', {
-      found: true,
-      code: publicRoom.code,
-      player: result.player,
       hostId: publicRoom.hostId
     });
     startKillerVoteTimer(publicRoom.code, (c, k) => finalizeKillerVote(c, k, true));
@@ -958,19 +958,23 @@ io.on('connection', (socket) => {
       code,
       playerId: player.id,
       hostId: room.hostId,
+      isPublic: room.isPublic,
       ...(gs ? buildPlayerView(gs, player.id) : {}),
       matchConfig: gs ? gs.matchConfig : null,
       targetNumber: gs ? gs.targetNumber : null,
       bet: gs ? gs.bet : null,
+      roundNumber: gs ? gs.roundNumber : null,
       killerState: gs ? gs.killerState : null,
       nextCardHighlight: gs ? getNextCardHighlightInfo(gs) : null,
       deckSize: gs ? gs.deck.length : null,
       currentPlayerIndex: gs ? gs.currentPlayerIndex : null,
       turnOrder: gs ? gs.turnOrder : null,
       isTutorial: room.isTutorial,
+      timerEnabled: room.timerEnabled,
       timerActive: timerShouldBeActive,
       activePlayerId,
       turnRemainingSeconds,
+      blitzTimeRemaining: (gs && gs.matchConfig.gameModes.includes('blitz')) ? room.blitzTimeRemaining : null,
       players: room.players.map(p => ({
         id: p.id,
         name: p.name,
