@@ -1,8 +1,49 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, startKillerVoteTimer, clearKillerVoteTimer, findActiveRoomForDevice} = require('./gameRoom');
-const { getOpponentId, stand, getHandValue, getTrumpDisplayInfo } = require('./gameLogic');
+const {
+  createRoom,
+  joinRoom,
+  findPublicRoom,
+  startGame,
+  resetRoomForRematch,
+  dealRoundStart,
+  handleHit,
+  handleStand,
+  handleGuessTotal,
+  handlePlayTrump,
+  handleRoundEnd,
+  removePlayer,
+  getRoom,
+  getRooms,
+  closeRoom,
+  checkLobbyTimeouts,
+  disconnectPlayer,
+  reconnectPlayer,
+  promoteHost,
+  kickPlayer,
+  promotePlayerToHost,
+  addBot,
+  replaceWithBot,
+  removeBot,
+  triggerBotTurns,
+  startTurnTimer,
+  scheduleHardCap,
+  STANDARD_BASE_TIME_MS,
+  BLITZ_BASE_TIME_MS,
+  castKillerBan,
+  startKillerVoteTimer,
+  clearKillerVoteTimer,
+  findActiveRoomForDevice,
+} = require('./gameRoom');
+
+const {
+  getOpponentId,
+  stand,
+  getHandValue,
+  getTrumpDisplayInfo,
+  forceKillerDeath,
+} = require('./gameLogic');
 
 const app = express();
 const server = http.createServer(app);
@@ -732,29 +773,40 @@ io.on('connection', (socket) => {
     const room = getRoom(code);
     if (!room) return;
 
-    io.to(code).emit('killer_vote_resolved', { killerType, timedOut: !!timedOut });
+    const bans = room.players.map(p => ({
+      playerId: p.id,
+      name: p.name,
+      killerType: room.killerVotes[p.id] || null,
+    }));
 
-    const startResult = startGame(code, [], killerType, room.isTutorial, 1);
-    if (startResult.error) return;
+    io.to(code).emit('killer_vote_resolved', { killerType, timedOut: !!timedOut, bans });
 
-    scheduleHardCap(code, (roomCode, reason) => {
-      io.to(roomCode).emit('room_closed', { reason });
-      logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
-    });
+    setTimeout(() => {
+      const r = getRoom(code);
+      if (!r || r.started || r.closing) return;
 
-    io.to(code).emit('game_started', {
-      matchConfig: startResult.gameState.matchConfig,
-      targetNumber: startResult.gameState.targetNumber,
-      bet: startResult.gameState.bet,
-      turnOrder: startResult.gameState.turnOrder,
-      timerEnabled: room.timerEnabled,
-      players: room.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
-    });
+      const startResult = startGame(code, [], killerType, r.isTutorial, 1);
+      if (startResult.error) return;
 
-    broadcastGameState(code);
-    triggerBotTurns(code, broadcastGameState);
-    startTurnTimer(code, broadcastGameState);
-    logActivity(`Matchmade room ${maskCode(code)} started with killer ${killerType}${timedOut ? ' (vote timed out)' : ' (voted)'}`);
+      scheduleHardCap(code, (roomCode, reason) => {
+        io.to(roomCode).emit('room_closed', { reason });
+        logActivity(`Room ${maskCode(roomCode)} closed: session expired`);
+      });
+
+      io.to(code).emit('game_started', {
+        matchConfig: startResult.gameState.matchConfig,
+        targetNumber: startResult.gameState.targetNumber,
+        bet: startResult.gameState.bet,
+        turnOrder: startResult.gameState.turnOrder,
+        timerEnabled: r.timerEnabled,
+        players: r.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
+      });
+
+      broadcastGameState(code);
+      triggerBotTurns(code, broadcastGameState);
+      startTurnTimer(code, broadcastGameState);
+      logActivity(`Matchmade room ${maskCode(code)} started with killer ${killerType}${timedOut ? ' (vote timed out)' : ' (voted)'}`);
+    }, 3000);
   }
 
   socket.on('ban_killer', ({ code, killerType }) => {
@@ -873,9 +925,7 @@ io.on('connection', (socket) => {
       if (!currentPlayer || currentPlayer.isConnected) return;
       if (currentRoom.gameState.gameOver) return;
 
-      const opponent = currentRoom.players.find(p => p.id !== player.id);
-      currentRoom.gameState.gameOver = true;
-      currentRoom.gameState.winner = opponent ? opponent.id : null;
+      forceKillerDeath(currentRoom.gameState, player.id);
 
       io.to(code).emit('opponent_forfeited', { disconnectedPlayerName: originalNameBeforeBot });
       logActivity(`${originalNameBeforeBot} forfeited room ${maskCode(code)} after disconnecting`);
@@ -959,6 +1009,7 @@ io.on('connection', (socket) => {
       playerId: player.id,
       hostId: room.hostId,
       isPublic: room.isPublic,
+      roundTransitioning: !!room.roundEndTimer,
       ...(gs ? buildPlayerView(gs, player.id) : {}),
       matchConfig: gs ? gs.matchConfig : null,
       targetNumber: gs ? gs.targetNumber : null,

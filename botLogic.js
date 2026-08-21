@@ -1,4 +1,14 @@
-const { getOpponentId, getHandValue, isBusted, calculateBustProbability, MIN_CARD_VALUE, MAX_CARD_VALUE, valueExistsInEitherHand, playTrump, getDistanceToLoss } = require('./gameLogic');
+const {
+    getOpponentId,
+    getHandValue,
+    isBusted,
+    calculateBustProbability,
+    MIN_CARD_VALUE,
+    MAX_CARD_VALUE,
+    valueExistsInEitherHand,
+    playTrump,
+    getDistanceToLoss,
+} = require('./gameLogic');
 
 const AVERAGE_CARD_VALUE = (MIN_CARD_VALUE + MAX_CARD_VALUE) / 2;
 const BUST_RISK_THRESHOLD = 0.4;

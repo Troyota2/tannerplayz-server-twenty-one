@@ -1,5 +1,31 @@
-const { getOpponentId, initializeGameState, setInitialBet, startRound, dealHiddenCardToPlayer, dealShownCardToPlayer, dealTrumpsToPlayer, determineStartingPlayer, hit, stand, guessTotal, playTrump, resolveRound, applyKillerResult, getTrumpDisplayInfo } = require('./gameLogic');
-const { getBotPlay, getBotIntent, getRandomBotName, calculateBestMove, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN, NUMBER_TRUMP_VALUES } = require('./botLogic');
+const {
+  getOpponentId,
+  initializeGameState,
+  setInitialBet,
+  startRound,
+  dealHiddenCardToPlayer,
+  dealShownCardToPlayer,
+  dealTrumpsToPlayer,
+  determineStartingPlayer,
+  hit,
+  stand,
+  guessTotal,
+  playTrump,
+  resolveRound,
+  applyKillerResult,
+  getTrumpDisplayInfo,
+} = require('./gameLogic');
+
+const {
+  getBotPlay,
+  getBotIntent,
+  getRandomBotName,
+  calculateBestMove,
+  chooseBestTrumpIndex,
+  getBotTrumpThreshold,
+  MAX_TRUMPS_PER_TURN,
+  NUMBER_TRUMP_VALUES,
+} = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
 
@@ -785,4 +811,38 @@ function scheduleHardCap(code, emitRoomClosed) {
   }, GAME_HARD_CAP_MS);
 }
 
-module.exports = { createRoom, joinRoom, findPublicRoom, startGame, resetRoomForRematch, dealRoundStart, handleHit, handleStand, handleGuessTotal, handlePlayTrump, handleRoundEnd, removePlayer, getRoom, getRooms, closeRoom, checkLobbyTimeouts, disconnectPlayer, reconnectPlayer, promoteHost, kickPlayer, promotePlayerToHost, addBot, replaceWithBot, removeBot, triggerBotTurns, startTurnTimer, scheduleHardCap, STANDARD_BASE_TIME_MS, BLITZ_BASE_TIME_MS, castKillerBan, startKillerVoteTimer, clearKillerVoteTimer, findActiveRoomForDevice };
+module.exports = {
+  createRoom,
+  joinRoom,
+  findPublicRoom,
+  startGame,
+  resetRoomForRematch,
+  dealRoundStart,
+  handleHit,
+  handleStand,
+  handleGuessTotal,
+  handlePlayTrump,
+  handleRoundEnd,
+  removePlayer,
+  getRoom,
+  getRooms,
+  closeRoom,
+  checkLobbyTimeouts,
+  disconnectPlayer,
+  reconnectPlayer,
+  promoteHost,
+  kickPlayer,
+  promotePlayerToHost,
+  addBot,
+  replaceWithBot,
+  removeBot,
+  triggerBotTurns,
+  startTurnTimer,
+  scheduleHardCap,
+  STANDARD_BASE_TIME_MS,
+  BLITZ_BASE_TIME_MS,
+  castKillerBan,
+  startKillerVoteTimer,
+  clearKillerVoteTimer,
+  findActiveRoomForDevice,
+};
