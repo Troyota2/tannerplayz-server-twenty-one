@@ -11,6 +11,13 @@ const io = new Server(server, {
   path: "/twenty-one/socket.io"
 });
 
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL uncaughtException]', err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[FATAL unhandledRejection]', err);
+});
+
 // --- USERNAME VALIDATION ---
 
 const BANNED_WORDS = [
@@ -584,7 +591,7 @@ io.on('connection', (socket) => {
     if (isDuplicate) {
       return socket.emit('error', 'You are already in this room in another tab.');
     }
-    playerName = getUniqueName(playerName, publicRoom.players); // also add this — was missing
+    playerName = getUniqueName(playerName, publicRoom.players);
     const result = joinRoom(publicRoom.code, playerName, socket.id, token, deviceId, deviceId);
     if (result.error) {
       socket.emit('find_match_result', { found: false });
