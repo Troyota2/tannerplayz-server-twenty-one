@@ -925,11 +925,18 @@ io.on('connection', (socket) => {
       if (!currentPlayer || currentPlayer.isConnected) return;
       if (currentRoom.gameState.gameOver) return;
 
-      forceKillerDeath(currentRoom.gameState, player.id);
-
       io.to(code).emit('opponent_forfeited', { disconnectedPlayerName: originalNameBeforeBot });
       logActivity(`${originalNameBeforeBot} forfeited room ${maskCode(code)} after disconnecting`);
-      broadcastGameState(code);
+
+      currentRoom.forfeitDeathTimer = setTimeout(() => {
+        const r = getRoom(code);
+        if (!r || !r.gameState || r.gameState.gameOver) return;
+        const p = r.players.find(pp => pp.id === player.id);
+        if (!p || p.isConnected) return;
+
+        forceKillerDeath(r.gameState, player.id);
+        broadcastGameState(code);
+      }, 2200);
     }, 30000);
 
     // Give them a LOSER card if it's their turn right now
@@ -961,11 +968,9 @@ io.on('connection', (socket) => {
   });
 
   socket.on('reconnect_player', (token) => {
-    console.log('[RECONNECT] Token received:', token);
-    console.log('[RECONNECT] Token in localStorage would be:', token);
     const result = reconnectPlayer(token, socket.id);
     console.log('[RECONNECT] Result:', result ? `found player ${result.player.id} in room ${result.code}` : 'NULL - no match found');
-    if (!result) { socket.emit('reconnect_failed'); return; }
+    if (result.failed) { socket.emit('reconnect_failed', { reason: result.reason }); return; }
     const { code, room, player } = result;
     
     // Clear any pending disconnect/cleanup timers
@@ -976,6 +981,10 @@ io.on('connection', (socket) => {
     if (player.disconnectTimer) {
       clearTimeout(player.disconnectTimer);
       player.disconnectTimer = null;
+    }
+    if (room.forfeitDeathTimer) {
+      clearTimeout(room.forfeitDeathTimer);
+      room.forfeitDeathTimer = null;
     }
 
     // If a bot took this player's slot, remove it and restore the human

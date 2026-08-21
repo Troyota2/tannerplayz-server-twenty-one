@@ -445,21 +445,14 @@ function disconnectPlayer(socketId, onStateUpdate) {
 }
 
 function reconnectPlayer(token, newSocketId) {
-  console.log('[RECONNECT] Searching for token:', token);
   for (const code in rooms) {
     const room = rooms[code];
-    console.log(`[RECONNECT] Room ${code} - started: ${room.started}, players:`, 
-      room.players.map(p => ({ id: p.id, name: p.name, token: p.reconnectToken, isBot: p.isBot }))
-    );
     const player = room.players.find(p => p.reconnectToken === token);
-    
-    if (player) {
-      // Never reconnect into a lobby — only active games
-      console.log('[RECONNECT] Token matched player:', player.id, player.name);
-      if (!room.started) { console.log('[RECONNECT] Blocked - room not started'); return null; }
-      if (room.gameState && room.gameState.gameOver) { console.log('[RECONNECT] Blocked - game over'); return null; }
 
-      // Clear timers only for the room the player is in
+    if (player) {
+      if (!room.started) return { failed: true, reason: 'not_started' };
+      if (room.gameState && room.gameState.gameOver) return { failed: true, reason: 'game_over' };
+
       if (room.cleanupTimer) {
         clearTimeout(room.cleanupTimer);
         room.cleanupTimer = null;
@@ -467,6 +460,10 @@ function reconnectPlayer(token, newSocketId) {
       if (player.disconnectTimer) {
         clearTimeout(player.disconnectTimer);
         player.disconnectTimer = null;
+      }
+      if (room.forfeitDeathTimer) {
+        clearTimeout(room.forfeitDeathTimer);
+        room.forfeitDeathTimer = null;
       }
 
       player.isConnected = true;
@@ -476,7 +473,7 @@ function reconnectPlayer(token, newSocketId) {
       return { code, room, player };
     }
   }
-  return null;
+  return { failed: true, reason: 'not_found' };
 }
 
 function promoteHost(code) {
