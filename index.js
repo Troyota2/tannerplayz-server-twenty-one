@@ -582,7 +582,7 @@ io.on('connection', (socket) => {
     }
     const isDuplicate = publicRoom.players.some(p => p.deviceId === deviceId);
     if (isDuplicate) {
-      return socket.emit('error_message', 'You are already in this room in another tab.');
+      return socket.emit('error', 'You are already in this room in another tab.');
     }
     playerName = getUniqueName(playerName, publicRoom.players); // also add this — was missing
     const result = joinRoom(publicRoom.code, playerName, socket.id, token, deviceId, deviceId);
