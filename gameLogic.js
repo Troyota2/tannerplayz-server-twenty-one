@@ -991,25 +991,41 @@ function applyBombResult(game, loserId) {
 
 function forceKillerDeath(game, loserId) {
   const opponentId = game.turnOrder.find(id => id !== loserId);
+  let killerResult;
   switch (game.matchConfig.killerType) {
     case 'chair':
       game.killerState.charges[loserId] = CHAIR_MAX_CHARGES;
+      killerResult = { matchOver: true, winner: opponentId, charges: game.killerState.charges, blessSaved: false };
       break;
     case 'bomb': {
       const wires = game.killerState.wires[loserId];
+      const cutIndex = wires.findIndex(w => w === null);
       for (let i = 0; i < wires.length; i++) wires[i] = 'bad';
       game.killerState.strikes[loserId] = BOMB_STRIKES_TO_LOSE;
+      killerResult = {
+        matchOver: true,
+        winner: opponentId,
+        wasBad: true,
+        blessSaved: false,
+        cutIndex: cutIndex === -1 ? null : cutIndex,
+        badSetIndices: [],
+        loserId,
+        wires: game.killerState.wires,
+        strikes: game.killerState.strikes,
+      };
       break;
     }
     case 'saw':
     default: {
       const isFirst = game.turnOrder[0] === loserId;
       game.killerState.position = isFirst ? -SAW_DISTANCE_TO_DEATH : SAW_DISTANCE_TO_DEATH;
+      killerResult = { matchOver: true, winner: opponentId, position: game.killerState.position, blessSaved: false };
       break;
     }
   }
   game.gameOver = true;
   game.winner = opponentId;
+  return killerResult;
 }
 
 function getDistanceToLoss(game, playerId) {
