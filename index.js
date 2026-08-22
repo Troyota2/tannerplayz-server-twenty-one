@@ -946,8 +946,11 @@ io.on('connection', (socket) => {
       if (!currentPlayer || currentPlayer.isConnected) return;
       if (currentRoom.gameState.gameOver) return;
 
+      if (currentRoom.roundEndTimer) { clearTimeout(currentRoom.roundEndTimer); currentRoom.roundEndTimer = null; }
+      if (currentRoom.turnTimer) { clearTimeout(currentRoom.turnTimer); currentRoom.turnTimer = null; }
+
       io.to(code).emit('opponent_forfeited', { disconnectedPlayerName: originalNameBeforeBot });
-      logActivity(`${originalNameBeforeBot} forfeited room ${maskCode(code)} after disconnecting`);
+            logActivity(`${originalNameBeforeBot} forfeited room ${maskCode(code)} after disconnecting`);
 
       currentRoom.forfeitDeathTimer = setTimeout(() => {
         const r = getRoom(code);
