@@ -894,9 +894,14 @@ io.on('connection', (socket) => {
     if (room.turnTimer) { clearTimeout(room.turnTimer); room.turnTimer = null; }
 
     io.to(upperCode).emit('match_forfeited', { forfeitedByPlayerId: player.id, forfeitedByName: player.name });
-    forceKillerDeath(room.gameState, player.id);
-    broadcastGameState(upperCode);
     logActivity(`${player.name} forfeited room ${maskCode(upperCode)}`);
+
+    setTimeout(() => {
+      const r = getRoom(upperCode);
+      if (!r || !r.gameState || r.gameState.gameOver) return;
+      forceKillerDeath(r.gameState, player.id);
+      broadcastGameState(upperCode);
+    }, 2200);
   });
 
   socket.on('disconnect', () => {
