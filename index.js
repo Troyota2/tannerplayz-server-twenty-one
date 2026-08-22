@@ -934,8 +934,7 @@ io.on('connection', (socket) => {
         const p = r.players.find(pp => pp.id === player.id);
         if (!p || p.isConnected) return;
 
-        const killerResult = forceKillerDeath(r.gameState, player.id);
-        r.forfeitKillerResult = { loserId: player.id, killerResult };
+        forceKillerDeath(r.gameState, player.id);
         broadcastGameState(code);
       }, 2200);
     }, 30000);
@@ -1154,7 +1153,6 @@ function broadcastGameState(code) {
       secondChanceEvents,
       dealSequence: justDealt ? game.dealSequence : null,
       roundEndInfo: room.roundEndInfo,
-      forfeitKillerResult: room.forfeitKillerResult || null,
       timerActive,
       turnRemainingSeconds,
       blitzTimeRemaining: isBlitz ? room.blitzTimeRemaining : null,
