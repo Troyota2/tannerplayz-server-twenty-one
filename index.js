@@ -883,6 +883,22 @@ io.on('connection', (socket) => {
     broadcastGameState(upperCode);
   });
 
+  socket.on('forfeit_match', ({ code }) => {
+    const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
+    if (!room || !room.gameState || room.gameState.gameOver) return;
+    const player = room.players.find(p => p.socketId === socket.id);
+    if (!player) return;
+
+    if (room.roundEndTimer) { clearTimeout(room.roundEndTimer); room.roundEndTimer = null; }
+    if (room.turnTimer) { clearTimeout(room.turnTimer); room.turnTimer = null; }
+
+    io.to(upperCode).emit('match_forfeited', { forfeitedByPlayerId: player.id, forfeitedByName: player.name });
+    forceKillerDeath(room.gameState, player.id);
+    broadcastGameState(upperCode);
+    logActivity(`${player.name} forfeited room ${maskCode(upperCode)}`);
+  });
+
   socket.on('disconnect', () => {
     const result = disconnectPlayer(socket.id, (code, room) => {
       io.to(code).emit('player_joined', {
@@ -994,15 +1010,14 @@ io.on('connection', (socket) => {
 
     socket.join(code);
 
-    const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
-    if (availablePlayers >= 2 && room.timerEnabled && !room.turnTimer) {
+    const gs = room.gameState;
+    const activePlayerId = gs ? gs.turnOrder[gs.currentPlayerIndex] : null;
+    const activePlayerObj = activePlayerId !== null ? room.players.find(p => p.id === activePlayerId) : null;
+    const timerShouldBeActive = !!activePlayerObj && (activePlayerObj.isBot || activePlayerObj.isConnected) && room.timerEnabled && gs && !gs.gameOver;
+
+    if (timerShouldBeActive && !room.turnTimer) {
       startTurnTimer(code, broadcastGameState);
     }
-
-    const gs = room.gameState;
-    
-    const timerShouldBeActive = availablePlayers >= 2 && room.timerEnabled && gs && !gs.gameOver;
-    const activePlayerId = gs ? gs.turnOrder[gs.currentPlayerIndex] : null;
 
     const isBlitz = gs && gs.matchConfig.gameModes.includes('blitz');
     const baseDurationMs = isBlitz
@@ -1048,8 +1063,7 @@ io.on('connection', (socket) => {
       hostId: room.hostId
     });
 
-    // Pause timer if human count drops below 2
-    if (availablePlayers < 2 && room.turnTimer) {
+    if (!timerShouldBeActive && room.turnTimer) {
       clearTimeout(room.turnTimer);
       room.turnTimer = null;
     }
@@ -1121,11 +1135,12 @@ function broadcastGameState(code) {
   const secondChanceEvents = game.pendingSecondChanceEvents || [];
   game.pendingSecondChanceEvents = [];
 
-  const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
-  const timerActive = availablePlayers >= 2 && room.timerEnabled && !game.gameOver;
-
   const activePlayerId = game.turnOrder[game.currentPlayerIndex];
+  const activePlayerObj = room.players.find(p => p.id === activePlayerId);
+  const timerActive = !!activePlayerObj && (activePlayerObj.isBot || activePlayerObj.isConnected) && room.timerEnabled && !game.gameOver;
+
   const isBlitz = game.matchConfig.gameModes.includes('blitz');
+
   const baseDurationMs = isBlitz
     ? (room.blitzTimeRemaining[activePlayerId] ?? BLITZ_BASE_TIME_MS)
     : STANDARD_BASE_TIME_MS;

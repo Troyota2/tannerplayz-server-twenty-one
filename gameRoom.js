@@ -683,19 +683,16 @@ function startTurnTimer(code, onStateUpdate) {
   const room = rooms[code];
   if (!room || !room.gameState || room.gameState.gameOver || room.closing) return;
 
-  // Always clear any existing timer first
   if (room.turnTimer) {
     clearTimeout(room.turnTimer);
     room.turnTimer = null;
   }
 
-  const availablePlayers = room.players.filter(p => p.isBot || p.isConnected).length;
-  if (availablePlayers < 2 || !room.timerEnabled) return;
+  if (!room.timerEnabled) return;
 
-  // Only run the timer when it's a human's turn
   const activePlayerId = room.gameState.turnOrder[room.gameState.currentPlayerIndex];
   const activePlayer = room.players.find(p => p.id === activePlayerId);
-  if (!activePlayer || activePlayer.isBot) {
+  if (!activePlayer || activePlayer.isBot || !activePlayer.isConnected) {
     room.turnStartTime = null;
     return;
   }
@@ -734,8 +731,7 @@ function beginTimerCountdown(code, onStateUpdate, activePlayerId) {
     const r = rooms[code];
     if (!r || !r.gameState || r.gameState.gameOver || r.closing) return;
 
-    const availablePlayersNow = r.players.filter(p => p.isBot || p.isConnected).length;
-    if (availablePlayersNow < 2 || !r.timerEnabled) return;
+    if (!r.timerEnabled) return;
 
     const gs = r.gameState;
     const currentActiveId = gs.turnOrder[gs.currentPlayerIndex];
