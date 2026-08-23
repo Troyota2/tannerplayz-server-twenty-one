@@ -1113,6 +1113,7 @@ function buildPlayerView(game, viewerId, revealOpponentHand = false, moveHighlig
     trumps: viewer.trumps.map(t => getTrumpDisplayInfo(game, t)),
     tableTrumps: viewer.tableTrumps.map(t => getTrumpDisplayInfo(game, t)),
     opponentTableTrumps: opponent.tableTrumps.map(t => getTrumpDisplayInfo(game, t)),
+    opponentTrumpCount: opponent.trumps.length,
     standing: viewer.standing,
     opponentStanding: opponent.standing,
     hasLoserCard: viewer.hasLoserCard,
