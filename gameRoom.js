@@ -559,7 +559,7 @@ function triggerBotTurns(code, onStateUpdate) {
 
   if (!currentPlayer || !currentPlayer.isBot) return;
 
-  const initialDelay = useDealDelay ? 2700 : 1200;
+  const initialDelay = useDealDelay ? 3900 : 1200;
 
   setTimeout(() => {
     const gs = room.gameState;
