@@ -31,6 +31,7 @@ const {
   scheduleHardCap,
   STANDARD_BASE_TIME_MS,
   BLITZ_BASE_TIME_MS,
+  GAME_OVER_CLOSE_MS,
   castKillerBan,
   startKillerVoteTimer,
   clearKillerVoteTimer,
@@ -1214,7 +1215,7 @@ function broadcastGameState(code) {
       room.players.forEach(p => { p.reconnectToken = null; });
       closeRoom(code);
       logActivity(`Room ${maskCode(code)} closed after game over`);
-    }, 60 * 1000);
+    }, GAME_OVER_CLOSE_MS);
   }
 }
 

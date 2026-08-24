@@ -38,6 +38,7 @@ const TRUMP_TOAST_GRACE_MS = 2500;
 const BOT_TRUMP_STEP_DELAY_MS = TRUMP_TOAST_GRACE_MS;
 const KILLER_TYPES = ['saw', 'chair', 'bomb'];
 const KILLER_VOTE_TIME_MS = 20000;
+const GAME_OVER_CLOSE_MS = 120 * 1000;
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -834,6 +835,7 @@ module.exports = {
   scheduleHardCap,
   STANDARD_BASE_TIME_MS,
   BLITZ_BASE_TIME_MS,
+  GAME_OVER_CLOSE_MS,
   castKillerBan,
   startKillerVoteTimer,
   clearKillerVoteTimer,
