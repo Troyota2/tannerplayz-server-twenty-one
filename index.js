@@ -36,6 +36,10 @@ const {
   startKillerVoteTimer,
   clearKillerVoteTimer,
   findActiveRoomForDevice,
+  addSecretBot,
+  scheduleMatchmakingFallback,
+  clearMatchmakingFallback,
+  KILLER_TYPES,
 } = require('./gameRoom');
 
 const {
@@ -100,6 +104,15 @@ function getUniqueName(baseName, players) {
     i++;
   } while (lowerNames.includes(newName.toLowerCase()));
   return newName;
+}
+
+function maskPlayersForClient(players) {
+  return players.map(p => ({
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    isBot: p.isSecretBot ? false : !!p.isBot,
+  }));
 }
 
 // --- GAME LOGIC ---
@@ -552,6 +565,9 @@ io.on('connection', (socket) => {
       perfectBotPlays: room.perfectBotPlays
     });
     logActivity(`Room ${maskCode(room.code)} created by ${playerName}${room.isTutorial ? ' (Practice Mode)' : ''}${actualPerfectBots ? ' (Perfect Bots ON)' : ''}`);
+    if (isPublic) {
+      scheduleMatchmakingFallback(room.code, handleNoOpponentFound);
+    }
   });
   socket.on('join_room', ({ code, playerName, token, deviceId }) => {
     const error = isValidUsername(playerName);
@@ -607,6 +623,8 @@ io.on('connection', (socket) => {
       hostId: room.hostId
     });
 
+    clearMatchmakingFallback(room.code);
+
     if (room.isPublic && room.players.length === 2) {
       startKillerVoteTimer(room.code, (c, k) => finalizeKillerVote(c, k, true));
     }
@@ -656,6 +674,7 @@ io.on('connection', (socket) => {
       newPlayer: result.player.name,
       hostId: publicRoom.hostId
     });
+    clearMatchmakingFallback(publicRoom.code);
     startKillerVoteTimer(publicRoom.code, (c, k) => finalizeKillerVote(c, k, true));
     logActivity(`${playerName} joined public matchmaking`);
   });
@@ -663,8 +682,12 @@ io.on('connection', (socket) => {
     const result = removePlayer(socket.id);
     if (!result) return;
     socket.leave(code);
+    if (result.roomClosed) {
+      logActivity(`Room ${maskCode(code)} closed after ${result.player.name} left`);
+      return;
+    }
     io.to(code).emit('player_joined', {
-      players: result.room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
+      players: maskPlayersForClient(result.room.players),
       hostId: result.room.hostId
     });
     logActivity(`${result.player.name} left room ${maskCode(code)}`);
@@ -681,7 +704,7 @@ io.on('connection', (socket) => {
       io.to(result.kickedSocketId).emit('kicked', { reason: 'You were kicked by the host.' });
     }
     io.to(code).emit('player_joined', {
-      players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
+      players: maskPlayersForClient(room.players),
       hostId: room.hostId
     });
     logActivity(`${result.player.name} was kicked from room ${maskCode(code)}`);
@@ -800,7 +823,7 @@ io.on('connection', (socket) => {
         bet: startResult.gameState.bet,
         turnOrder: startResult.gameState.turnOrder,
         timerEnabled: r.timerEnabled,
-        players: r.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
+        players: maskPlayersForClient(r.players),
       });
 
       broadcastGameState(code);
@@ -810,6 +833,57 @@ io.on('connection', (socket) => {
     }, 3000);
   }
 
+  function processKillerBan(code, playerId, killerType) {
+    const room = getRoom(code);
+    if (!room) return { error: 'Room not found' };
+
+    const result = castKillerBan(code, playerId, killerType);
+    if (result.error) return result;
+
+    if (!result.resolved) {
+      room.players.forEach(p => {
+        if (p.id !== playerId && p.socketId) {
+          io.to(p.socketId).emit('killer_vote_opponent_ready');
+        }
+      });
+      return { success: true, resolved: false };
+    }
+
+    clearKillerVoteTimer(code);
+    finalizeKillerVote(code, result.killerType, false);
+    return { success: true, resolved: true };
+  }
+
+  function scheduleSecretBotKillerBan(code, botPlayerId) {
+    const delay = 3000 + Math.random() * 11000; // 3–14s, inside the 20s vote window
+    setTimeout(() => {
+      const room = getRoom(code);
+      if (!room || room.started || room.closing) return;
+      if (room.killerVotes[botPlayerId] !== undefined) return;
+      const choice = KILLER_TYPES[Math.floor(Math.random() * KILLER_TYPES.length)];
+      processKillerBan(code, botPlayerId, choice);
+    }, delay);
+  }
+
+  function handleNoOpponentFound(code) {
+    const room = getRoom(code);
+    if (!room || room.started || room.closing) return;
+    if (room.players.length !== 1) return;
+
+    const result = addSecretBot(code);
+    if (result.error) return;
+
+    io.to(code).emit('player_joined', {
+      players: maskPlayersForClient(room.players),
+      newPlayer: result.bot.name,
+      hostId: room.hostId,
+    });
+    logActivity(`${result.bot.name} joined room ${maskCode(code)}`);
+
+    startKillerVoteTimer(code, (c, k) => finalizeKillerVote(c, k, true));
+    scheduleSecretBotKillerBan(code, result.bot.id);
+  }
+
   socket.on('ban_killer', ({ code, killerType }) => {
     const upperCode = code.toUpperCase();
     const room = getRoom(upperCode);
@@ -817,20 +891,8 @@ io.on('connection', (socket) => {
     const requester = room.players.find(p => p.socketId === socket.id);
     if (!requester) return;
 
-    const result = castKillerBan(upperCode, requester.id, killerType);
+    const result = processKillerBan(upperCode, requester.id, killerType);
     if (result.error) { socket.emit('error', result.error); return; }
-
-    if (!result.resolved) {
-      room.players.forEach(p => {
-        if (p.id !== requester.id && p.socketId) {
-          io.to(p.socketId).emit('killer_vote_opponent_ready');
-        }
-      });
-      return;
-    }
-
-    clearKillerVoteTimer(upperCode);
-    finalizeKillerVote(upperCode, result.killerType, false);
   });
 
   socket.on('rematch', ({ code }) => {
@@ -846,11 +908,17 @@ io.on('connection', (socket) => {
 
     io.to(upperCode).emit('rematch_ready', {
       code: upperCode,
-      players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
+      players: maskPlayersForClient(room.players),
       hostId: room.hostId,
       lastMatchConfig: room.lastMatchConfig || null,
     });
     logActivity(`Rematch requested in room ${maskCode(upperCode)} — back to settings`);
+
+    if (room.isPublic && room.players.length === 2) {
+      startKillerVoteTimer(upperCode, (c, k) => finalizeKillerVote(c, k, true));
+      const secretBot = room.players.find(p => p.isSecretBot);
+      if (secretBot) scheduleSecretBotKillerBan(upperCode, secretBot.id);
+    }
   });
 
   socket.on('hit', (code) => {
@@ -908,16 +976,21 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     const result = disconnectPlayer(socket.id, (code, room) => {
       io.to(code).emit('player_joined', {
-        players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
+        players: maskPlayersForClient(room.players),
         hostId: room.hostId,
       });
     });
-    if (!result) return;
+        if (!result) return;
 
     const { code, room, player } = result;
     const originalNameBeforeBot = player.name;
-
     const realName = player.replacedPlayerName || player.name;
+
+    if (result.roomClosed) {
+      logActivity(`Room ${maskCode(code)} closed after ${realName} disconnected`);
+      return;
+    }
+
     logActivity(`${realName} disconnected from room ${maskCode(code)}`);
 
     if (!room.started) {
@@ -925,7 +998,7 @@ io.on('connection', (socket) => {
     }
 
     io.to(code).emit('player_joined', {
-      players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
+      players: maskPlayersForClient(room.players),
       hostId: room.hostId,
     });
     broadcastGameState(code);
@@ -1059,16 +1132,11 @@ io.on('connection', (socket) => {
       activePlayerId,
       turnRemainingSeconds,
       blitzTimeRemaining: (gs && gs.matchConfig.gameModes.includes('blitz')) ? room.blitzTimeRemaining : null,
-      players: room.players.map(p => ({
-        id: p.id,
-        name: p.name,
-        status: p.status,
-        isBot: p.isBot || false,
-      })),
+      players: maskPlayersForClient(room.players),
     });
 
     io.to(code).emit('player_joined', {
-      players: room.players.map(p => ({ id: p.id, name: p.name, status: p.status, isBot: p.isBot || false })),
+      players: maskPlayersForClient(room.players),
       hostId: room.hostId
     });
 
@@ -1183,12 +1251,7 @@ function broadcastGameState(code) {
       blitzTimeRemaining: isBlitz ? room.blitzTimeRemaining : null,
       nextCardHighlight: getNextCardHighlightInfo(game),
       deckSize: game.deck.length,
-      players: room.players.map(p => ({
-        id: p.id,
-        name: p.name,
-        isBot: p.isBot || false,
-        status: p.status,
-      })),
+      players: maskPlayersForClient(room.players),
       gameOver: game.gameOver,
       winner: (game.winner !== null && game.winner !== undefined) ? {
         id: game.winner,

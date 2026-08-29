@@ -32,6 +32,8 @@ function getBetPoints(game) {
     return Math.min(Math.max(game.bet - 1, 0), BET_CAUTION_CAP);
 }
 
+// --- STANDARD BOT NAMES ---
+
 const BOT_NAMES = [
     "LastHandStanding",
     "DeadMansHand",
@@ -91,6 +93,134 @@ function getRandomBotName(usedNames = []) {
     const name = pool[Math.floor(Math.random() * pool.length)];
     const suffix = BOT_SUFFIXES[Math.floor(Math.random() * BOT_SUFFIXES.length)];
     return name + suffix;
+}
+
+// --- REALISTIC BOT NAMES ---
+
+const RN_FIRST_NAMES = [
+    'jordan','alex','sam','riley','casey','morgan','taylor','jamie','avery','drew',
+    'blake','cameron','dakota','elliot','finley','harper','hayden','jesse','kai','logan',
+    'parker','quinn','reese','rowan','sage','skyler','peyton','emerson','marley','shawn',
+    'tyler','austin','brandon','justin','kevin','ryan','derek','nathan','cody','trevor',
+    'megan','ashley','brittany','jessica','amanda','lauren','kayla','hannah','chloe','olivia',
+];
+
+const RN_LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('');
+
+const RN_ADJECTIVES = [
+    'shadow','silent','crimson','frozen','lucky','swift','lazy','sneaky','rusty','golden',
+    'midnight','electric','feral','stormy','quiet','wild','iron','dizzy','salty','mellow',
+    'grumpy','sly','rogue','solar','arctic','crazy','chill','toxic','vivid','lone',
+];
+
+const RN_NOUNS = [
+    'falcon','wolf','otter','panther','viper','raven','tiger','fox','hawk','bear',
+    'dragon','phoenix','koala','penguin','badger','lynx','cobra','shark','moose','yeti',
+    'goblin','wizard','ranger','pirate','ninja','knight','samurai','pilot','rider','nomad',
+];
+
+const RN_HOBBY_WORDS = [
+    'coder','gamer','bookworm','runner','baker','biker','hiker','skater','painter','chef',
+    'gardener','angler','climber',
+];
+
+const RN_LEET_MAP = { a: '4', e: '3', i: '1', o: '0', s: '5' };
+
+function rnPick(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function rnCap(str) {
+    return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+function rnLeetify(str, intensity = 0.4) {
+    return str.split('').map(ch => {
+        const lower = ch.toLowerCase();
+        if (RN_LEET_MAP[lower] && Math.random() < intensity) return RN_LEET_MAP[lower];
+        return ch;
+    }).join('');
+}
+
+function rnNumberSuffix() {
+    const roll = Math.random();
+    if (roll < 0.35) return '';                                         // no number at all
+    if (roll < 0.55) return String(Math.floor(Math.random() * 10));     // single digit
+    if (roll < 0.8) return String(Math.floor(Math.random() * 89) + 10); // 2-digit
+    const years = ['97','98','99','00','01','02','03','04','05','06','07','08','09','10','11','12','13','14','15'];
+    return rnPick(years);                                               // birth-year-style
+}
+
+const RN_STRATEGIES = [
+    () => rnCap(rnPick(RN_FIRST_NAMES)) + rnNumberSuffix(),                                                                     // Jordan92
+    () => `${rnPick(RN_FIRST_NAMES)}_${rnPick(RN_LETTERS)}${rnNumberSuffix()}`,                                                 // sam_r14
+    () => rnCap(rnPick(RN_ADJECTIVES)) + rnCap(rnPick(RN_NOUNS)) + rnNumberSuffix(),                                            // ShadowFalcon22
+    () => `The${rnCap(rnPick(RN_NOUNS))}${rnNumberSuffix()}`,                                                                   // TheOtter
+    () => `${rnPick(RN_HOBBY_WORDS)}_${rnPick(RN_FIRST_NAMES)}`,                                                                // coder_riley
+    () => rnLeetify(rnCap(rnPick(RN_NOUNS))) + rnNumberSuffix(),                                                                // V1p3r07
+    () => `${rnPick(RN_FIRST_NAMES)}${rnPick(RN_LETTERS)}`,                                                                     // megank
+    () => `${rnPick(RN_LETTERS)}${rnPick(RN_LETTERS)}${rnPick(['money','dawg','fam','vibes','ttv',''])}${rnNumberSuffix()}`,    // tmoney23
+    () => `${rnPick(RN_ADJECTIVES)}_${rnPick(RN_NOUNS)}`,                                                                       // lazy_koala
+];
+
+function sanitizeUsername(raw) {
+    let clean = raw.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (clean.length > 16) clean = clean.slice(0, 16);
+    if (clean.length < 2) clean = clean + 'x' + Math.floor(Math.random() * 9);
+    return clean;
+}
+
+function generateRealisticUsername(usedNames = []) {
+    const lowerUsed = usedNames.map(n => n.toLowerCase());
+    let attempt;
+    let tries = 0;
+    do {
+        attempt = sanitizeUsername(rnPick(RN_STRATEGIES)());
+        tries++;
+    } while (lowerUsed.includes(attempt.toLowerCase()) && tries < 10);
+    return attempt;
+}
+
+// --- BOT THINKING TIME ---
+
+const THINK_BASE_MIN_MS = 1600;
+const THINK_BASE_MAX_MS = 3400;
+const THINK_PER_TRUMP_MS = 850;         // extra deliberation per trump card in hand
+const THINK_TRUMP_CAP_MS = 7000;        // cap how much trump-count alone can add
+const THINK_CLOSE_CALL_BONUS_MS = 2200; // extra hesitation on a coin-flip hit/stand call
+const THINK_TRUMP_STEP_MIN_MS = 1500;   // pacing between individual trump plays
+const THINK_TRUMP_STEP_MAX_MS = 3200;
+
+function computeSecretBotThinkDelay(game, playerId) {
+    const player = game.players[playerId];
+    const trumpBonus = Math.min(player.trumps.length * THINK_PER_TRUMP_MS, THINK_TRUMP_CAP_MS);
+
+    const bustChance = calculateBustProbability(game, playerId);
+    const closeCallFactor = 1 - Math.abs(bustChance - 0.5) * 2; // 0 = obvious call, 1 = coin flip
+    const closeCallBonus = closeCallFactor * THINK_CLOSE_CALL_BONUS_MS;
+
+    const min = THINK_BASE_MIN_MS + trumpBonus * 0.5 + closeCallBonus * 0.5;
+    const max = THINK_BASE_MAX_MS + trumpBonus + closeCallBonus;
+    return Math.round(min + Math.random() * (max - min));
+}
+
+function computeSecretBotTrumpStepDelay(trumpsPlayedSoFar = 0) {
+    // Each additional trump this turn paces slightly faster — the bot already "decided
+    // its plan" after the first one — but never fast enough to outrun what's visually
+    // happening on screen (card landing on the table, bet/target number flashing, etc).
+    const decay = Math.min(trumpsPlayedSoFar, 3);
+    const min = Math.max(1300, THINK_TRUMP_STEP_MIN_MS - decay * 200);
+    const max = Math.max(min + 400, THINK_TRUMP_STEP_MAX_MS - decay * 500);
+    return Math.round(min + Math.random() * (max - min));
+}
+
+const THINK_FOLLOWTHROUGH_MIN_MS = 400;
+const THINK_FOLLOWTHROUGH_MAX_MS = 1200;
+
+function computeSecretBotFollowThroughDelay() {
+    // Short pause after the bot's LAST trump play this turn, before it hits/stands.
+    // Not a full re-think — the decision was already made, this is just the "wrapping up" beat.
+    return Math.round(THINK_FOLLOWTHROUGH_MIN_MS + Math.random() * (THINK_FOLLOWTHROUGH_MAX_MS - THINK_FOLLOWTHROUGH_MIN_MS));
 }
 
 function getDeathCautionFactor(game, playerId) {
@@ -612,4 +742,19 @@ function getBotPlay(game, playerId, memory) {
     return move;
 }
 
-module.exports = { calculateBestMove, getBotPlay, getBotIntent, calculateBestTrumpPlays, getBotTrumpPlays, getRandomBotName, chooseBestTrumpIndex, getBotTrumpThreshold, MAX_TRUMPS_PER_TURN, NUMBER_TRUMP_VALUES };
+module.exports = {
+    calculateBestMove,
+    getBotPlay,
+    getBotIntent,
+    calculateBestTrumpPlays,
+    getBotTrumpPlays,
+    getRandomBotName,
+    chooseBestTrumpIndex,
+    getBotTrumpThreshold,
+    MAX_TRUMPS_PER_TURN,
+    NUMBER_TRUMP_VALUES,
+    generateRealisticUsername,
+    computeSecretBotThinkDelay,
+    computeSecretBotTrumpStepDelay,
+    computeSecretBotFollowThroughDelay,
+};

@@ -25,6 +25,10 @@ const {
   getBotTrumpThreshold,
   MAX_TRUMPS_PER_TURN,
   NUMBER_TRUMP_VALUES,
+  generateRealisticUsername,
+  computeSecretBotThinkDelay,
+  computeSecretBotTrumpStepDelay,
+  computeSecretBotFollowThroughDelay,
 } = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
@@ -73,6 +77,7 @@ function createRoom(isPublic = false, perfectBotPlays = false, timerEnabled = tr
     botMemory: {},
     killerVotes: {},
     killerVoteTimer: null,
+    matchmakingTimer: null,
   };
 
   return rooms[code];
@@ -133,6 +138,33 @@ function castKillerBan(code, playerId, killerType) {
   const resolvedKiller = remaining[Math.floor(Math.random() * remaining.length)];
 
   return { success: true, resolved: true, killerType: resolvedKiller };
+}
+
+const MATCHMAKING_FALLBACK_MIN_MS = 37000;
+const MATCHMAKING_FALLBACK_MAX_MS = 43000;
+
+function scheduleMatchmakingFallback(code, onNoOpponentFound) {
+  const room = rooms[code];
+  if (!room || !room.isPublic || room.started || room.closing) return;
+  if (room.players.length !== 1) return;
+  if (room.matchmakingTimer) clearTimeout(room.matchmakingTimer);
+
+  const delay = MATCHMAKING_FALLBACK_MIN_MS + Math.random() * (MATCHMAKING_FALLBACK_MAX_MS - MATCHMAKING_FALLBACK_MIN_MS);
+  room.matchmakingTimer = setTimeout(() => {
+    const r = rooms[code];
+    if (!r || r.started || r.closing) return;
+    r.matchmakingTimer = null;
+    if (r.players.length !== 1) return;
+    onNoOpponentFound(code);
+  }, delay);
+}
+
+function clearMatchmakingFallback(code) {
+  const room = rooms[code];
+  if (room && room.matchmakingTimer) {
+    clearTimeout(room.matchmakingTimer);
+    room.matchmakingTimer = null;
+  }
 }
 
 function startKillerVoteTimer(code, onResolved) {
@@ -349,11 +381,13 @@ function removePlayer(socketId) {
     if (index !== -1) {
       const player = room.players[index];
       room.players.splice(index, 1);
-      if (room.players.length === 0) {
+      if (room.players.length === 0 || room.players.every(p => p.isBot)) {
+        if (room.matchmakingTimer) clearTimeout(room.matchmakingTimer);
+        if (room.killerVoteTimer) clearTimeout(room.killerVoteTimer);
         delete rooms[code];
-      } else {
-        if (room.hostId === player.id) promoteHost(code);
+        return { code, room, player, roomClosed: true };
       }
+      if (room.hostId === player.id) promoteHost(code);
       return { code, room, player };
     }
   }
@@ -403,6 +437,10 @@ function closeRoom(code) {
     clearTimeout(room.hardCapTimer);
     room.hardCapTimer = null;
   }
+  if (room.matchmakingTimer) {
+    clearTimeout(room.matchmakingTimer);
+    room.matchmakingTimer = null;
+  }
   delete rooms[code];
   return socketIds;
 }
@@ -429,9 +467,16 @@ function disconnectPlayer(socketId, onStateUpdate) {
       player.socketId = null;
 
       if (!room.started) {
-        // Lobby: remove immediately, no reconnect possible
         const idx = room.players.findIndex(p => p.id === player.id);
         if (idx !== -1) room.players.splice(idx, 1);
+
+        if (room.players.length === 0 || room.players.every(p => p.isBot)) {
+          if (room.matchmakingTimer) clearTimeout(room.matchmakingTimer);
+          if (room.killerVoteTimer) clearTimeout(room.killerVoteTimer);
+          delete rooms[code];
+          return { code, room, player, roomClosed: true };
+        }
+
         if (room.hostId === player.id) promoteHost(code);
         onStateUpdate?.(code, room);
         return { code, room, player };
@@ -509,6 +554,32 @@ function addBot(code) {
   return { success: true, bot, room };
 }
 
+function addSecretBot(code) {
+  const room = rooms[code];
+  if (!room) return { error: 'Room not found' };
+  if (!room.isPublic) return { error: 'Secret bots are only for public matchmaking rooms' };
+  if (room.started) return { error: 'Game already started' };
+  if (room.players.length >= 2) return { error: 'Room is full' };
+
+  const usedNames = room.players.map(p => p.name);
+  const botName = generateRealisticUsername(usedNames);
+
+  const bot = {
+    id: room.nextPlayerId++,
+    name: botName,
+    socketId: null,
+    status: 'connected',
+    reconnectToken: null,
+    isBot: true,        // keeps every existing AI-trigger code path working unmodified
+    isSecretBot: true,  // internal-only — never sent to the client
+    isConnected: true,
+  };
+
+  room.players.push(bot);
+  room.lastActivity = Date.now();
+  return { success: true, bot, room };
+}
+
 function replaceWithBot(code, playerId) {
   const room = rooms[code];
   if (!room || !room.gameState) return null;
@@ -560,7 +631,18 @@ function triggerBotTurns(code, onStateUpdate) {
 
   if (!currentPlayer || !currentPlayer.isBot) return;
 
-  const initialDelay = useDealDelay ? 5300 : 1200;
+  let toastGraceMs = 0;
+  if (currentPlayer.isSecretBot) {
+    const pendingEvents = room.gameState.pendingTrumpToastEvents || [];
+    room.gameState.pendingTrumpToastEvents = [];
+    const relevantToastCount = pendingEvents.filter(pid => pid !== currentPlayerId).length;
+    toastGraceMs = relevantToastCount * TRUMP_TOAST_GRACE_MS;
+  }
+
+  const baseDelay = useDealDelay ? 5300 : 1200;
+  const initialDelay = currentPlayer.isSecretBot
+    ? Math.max(baseDelay, toastGraceMs, computeSecretBotThinkDelay(room.gameState, currentPlayerId))
+    : baseDelay;
 
   setTimeout(() => {
     const gs = room.gameState;
@@ -583,6 +665,18 @@ function triggerBotTurns(code, onStateUpdate) {
   }, initialDelay);
 }
 
+function finishBotTurnMaybeDelayed(code, onStateUpdate, playerId, trumpsPlayedThisTurn) {
+  const room = rooms[code];
+  if (!room) return;
+  const roomPlayer = room.players.find(p => p.id === playerId);
+  const shouldDelay = roomPlayer && roomPlayer.isSecretBot && trumpsPlayedThisTurn > 0;
+  if (!shouldDelay) {
+    finishBotTurn(code, onStateUpdate, playerId);
+    return;
+  }
+  setTimeout(() => finishBotTurn(code, onStateUpdate, playerId), computeSecretBotFollowThroughDelay());
+}
+
 function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard, memory) {
   const room = rooms[code];
   if (!room || !room.gameState || room.gameState.gameOver || room.closing) return;
@@ -591,13 +685,13 @@ function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard, memor
 
   const player = gs.players[playerId];
   if (!player || player.trumps.length === 0 || guard >= MAX_TRUMPS_PER_TURN) {
-    finishBotTurn(code, onStateUpdate, playerId);
+    finishBotTurnMaybeDelayed(code, onStateUpdate, playerId, guard);
     return;
   }
 
   const index = chooseBestTrumpIndex(gs, playerId, threshold, botMemory);
   if (index === -1) {
-    finishBotTurn(code, onStateUpdate, playerId);
+    finishBotTurnMaybeDelayed(code, onStateUpdate, playerId, guard);
     return;
   }
 
@@ -611,13 +705,18 @@ function playNextBotTrump(code, onStateUpdate, playerId, threshold, guard, memor
   }
 
   if (!result.success) {
-    finishBotTurn(code, onStateUpdate, playerId);
+    finishBotTurnMaybeDelayed(code, onStateUpdate, playerId, guard);
     return;
   }
 
+  const roomPlayer = room.players.find(p => p.id === playerId);
+  const stepDelay = (roomPlayer && roomPlayer.isSecretBot)
+    ? computeSecretBotTrumpStepDelay(guard + 1)
+    : BOT_TRUMP_STEP_DELAY_MS;
+
   setTimeout(() => {
     playNextBotTrump(code, onStateUpdate, playerId, threshold, guard + 1, botMemory);
-  }, BOT_TRUMP_STEP_DELAY_MS);
+  }, stepDelay);
 }
 
 function recordTrumpOutcome(room, gs, playResult) {
@@ -693,6 +792,12 @@ function startTurnTimer(code, onStateUpdate) {
 
   const activePlayerId = room.gameState.turnOrder[room.gameState.currentPlayerIndex];
   const activePlayer = room.players.find(p => p.id === activePlayerId);
+
+  if (activePlayer && activePlayer.isSecretBot) {
+    room.turnStartTime = Date.now();
+    return;
+  }
+
   if (!activePlayer || activePlayer.isBot || !activePlayer.isConnected) {
     room.turnStartTime = null;
     return;
@@ -840,4 +945,8 @@ module.exports = {
   startKillerVoteTimer,
   clearKillerVoteTimer,
   findActiveRoomForDevice,
+  addSecretBot,
+  scheduleMatchmakingFallback,
+  clearMatchmakingFallback,
+  KILLER_TYPES,
 };
