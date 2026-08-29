@@ -106,13 +106,15 @@ function getUniqueName(baseName, players) {
   return newName;
 }
 
-function maskPlayersForClient(players) {
-  return players.map(p => ({
-    id: p.id,
-    name: p.name,
-    status: p.status,
-    isBot: p.isSecretBot ? false : !!p.isBot,
-  }));
+function maskPlayersForClient(players, { hideSecretBot = false } = {}) {
+  return players
+    .filter(p => !(hideSecretBot && p.isSecretBot))
+    .map(p => ({
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      isBot: p.isSecretBot ? false : !!p.isBot,
+    }));
 }
 
 // --- GAME LOGIC ---
@@ -906,18 +908,37 @@ io.on('connection', (socket) => {
     const result = resetRoomForRematch(upperCode);
     if (result.error) { socket.emit('error', result.error); return; }
 
+    const secretBot = room.players.find(p => p.isSecretBot);
+
     io.to(upperCode).emit('rematch_ready', {
       code: upperCode,
-      players: maskPlayersForClient(room.players),
+      players: maskPlayersForClient(room.players, { hideSecretBot: !!secretBot }),
       hostId: room.hostId,
       lastMatchConfig: room.lastMatchConfig || null,
     });
     logActivity(`Rematch requested in room ${maskCode(upperCode)} — back to settings`);
 
-    if (room.isPublic && room.players.length === 2) {
+    if (secretBot) {
+      const rejoinDelay = 2000 + Math.random() * 6000; // 2–8s — like the same opponent clicking rematch too
+      setTimeout(() => {
+        const r = getRoom(upperCode);
+        if (!r || r.started || r.closing) return;
+        const stillThere = r.players.find(p => p.id === secretBot.id);
+        if (!stillThere) return;
+
+        io.to(upperCode).emit('player_joined', {
+          players: maskPlayersForClient(r.players),
+          newPlayer: stillThere.name,
+          hostId: r.hostId,
+        });
+
+        if (r.isPublic && r.players.length === 2) {
+          startKillerVoteTimer(upperCode, (c, k) => finalizeKillerVote(c, k, true));
+          scheduleSecretBotKillerBan(upperCode, stillThere.id);
+        }
+      }, rejoinDelay);
+    } else if (room.isPublic && room.players.length === 2) {
       startKillerVoteTimer(upperCode, (c, k) => finalizeKillerVote(c, k, true));
-      const secretBot = room.players.find(p => p.isSecretBot);
-      if (secretBot) scheduleSecretBotKillerBan(upperCode, secretBot.id);
     }
   });
 

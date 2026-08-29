@@ -29,6 +29,7 @@ const {
   computeSecretBotThinkDelay,
   computeSecretBotTrumpStepDelay,
   computeSecretBotFollowThroughDelay,
+  computeSecretBotRoundStartDelay,
 } = require('./botLogic');
 
 const GAME_HARD_CAP_MS = 1 * 60 * 60 * 1000; // 1 hour hard cap
@@ -140,8 +141,17 @@ function castKillerBan(code, playerId, killerType) {
   return { success: true, resolved: true, killerType: resolvedKiller };
 }
 
-const MATCHMAKING_FALLBACK_MIN_MS = 37000;
-const MATCHMAKING_FALLBACK_MAX_MS = 43000;
+const MATCHMAKING_FALLBACK_MIN_MS = 15000;
+const MATCHMAKING_FALLBACK_MAX_MS = 25000;
+const MATCHMAKING_FALLBACK_PER_PLAYER_MS = 1200; // small nudge per other human online right now
+const MATCHMAKING_FALLBACK_MAX_BONUS_MS = 10000; // caps it so a busier site never makes anyone wait too long
+
+function getOnlineHumanCount() {
+  return Object.values(rooms).reduce(
+    (sum, r) => sum + r.players.filter(p => !p.isBot && p.isConnected).length,
+    0
+  );
+}
 
 function scheduleMatchmakingFallback(code, onNoOpponentFound) {
   const room = rooms[code];
@@ -149,7 +159,10 @@ function scheduleMatchmakingFallback(code, onNoOpponentFound) {
   if (room.players.length !== 1) return;
   if (room.matchmakingTimer) clearTimeout(room.matchmakingTimer);
 
-  const delay = MATCHMAKING_FALLBACK_MIN_MS + Math.random() * (MATCHMAKING_FALLBACK_MAX_MS - MATCHMAKING_FALLBACK_MIN_MS);
+  const othersOnline = Math.max(0, getOnlineHumanCount() - 1);
+  const bonus = Math.min(othersOnline * MATCHMAKING_FALLBACK_PER_PLAYER_MS, MATCHMAKING_FALLBACK_MAX_BONUS_MS);
+  const delay = MATCHMAKING_FALLBACK_MIN_MS + bonus + Math.random() * (MATCHMAKING_FALLBACK_MAX_MS - MATCHMAKING_FALLBACK_MIN_MS);
+
   room.matchmakingTimer = setTimeout(() => {
     const r = rooms[code];
     if (!r || r.started || r.closing) return;
@@ -631,18 +644,21 @@ function triggerBotTurns(code, onStateUpdate) {
 
   if (!currentPlayer || !currentPlayer.isBot) return;
 
-  let toastGraceMs = 0;
-  if (currentPlayer.isSecretBot) {
-    const pendingEvents = room.gameState.pendingTrumpToastEvents || [];
-    room.gameState.pendingTrumpToastEvents = [];
-    const relevantToastCount = pendingEvents.filter(pid => pid !== currentPlayerId).length;
-    toastGraceMs = relevantToastCount * TRUMP_TOAST_GRACE_MS;
-  }
-
   const baseDelay = useDealDelay ? 5300 : 1200;
-  const initialDelay = currentPlayer.isSecretBot
-    ? Math.max(baseDelay, toastGraceMs, computeSecretBotThinkDelay(room.gameState, currentPlayerId))
-    : baseDelay;
+  let initialDelay = baseDelay;
+
+  if (currentPlayer.isSecretBot) {
+    let animationFloor;
+    if (useDealDelay) {
+      animationFloor = computeSecretBotRoundStartDelay(room.gameState);
+    } else {
+      const pendingEvents = room.gameState.pendingTrumpToastEvents || [];
+      room.gameState.pendingTrumpToastEvents = [];
+      const relevantToastCount = pendingEvents.filter(pid => pid !== currentPlayerId).length;
+      animationFloor = relevantToastCount * TRUMP_TOAST_GRACE_MS;
+    }
+    initialDelay = Math.max(animationFloor, computeSecretBotThinkDelay(room.gameState, currentPlayerId));
+  }
 
   setTimeout(() => {
     const gs = room.gameState;

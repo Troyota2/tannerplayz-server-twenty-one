@@ -188,8 +188,27 @@ const THINK_BASE_MAX_MS = 3400;
 const THINK_PER_TRUMP_MS = 850;         // extra deliberation per trump card in hand
 const THINK_TRUMP_CAP_MS = 7000;        // cap how much trump-count alone can add
 const THINK_CLOSE_CALL_BONUS_MS = 2200; // extra hesitation on a coin-flip hit/stand call
-const THINK_TRUMP_STEP_MIN_MS = 1500;   // pacing between individual trump plays
-const THINK_TRUMP_STEP_MAX_MS = 3200;
+const THINK_TRUMP_STEP_MIN_MS = 2200;   // pacing between individual trump plays — long
+const THINK_TRUMP_STEP_MAX_MS = 3600;   // enough to register the trump toast (~2.5s on screen)
+
+const THINK_TRUMP_FLASH_MS = 1550;              // client's "new trump" flash-reveal, per card
+const THINK_ROUND_TRANSITION_BUFFER_MS = 3000;  // covers killer-intro (round 1) or the round-end
+                                                // killer-bar transition wait (round 2+)
+const THINK_DEAL_STEP_MS = 350;                 // must match DEAL_STEP_DELAY_MS on the client
+
+function computeSecretBotRoundStartDelay(game) {
+    const isFirstRound = game.roundNumber === 1;
+    const stepCount = isFirstRound ? 4 : 6; // hidden + shown x2 players, + trump step x2 after round 1
+    const dealStepsMs = stepCount * THINK_DEAL_STEP_MS;
+
+    let trumpFlashMs = 0;
+    if (!isFirstRound) {
+        const drawCount = game.matchConfig.gameModes.includes('quickdraw') ? 1 : 2;
+        trumpFlashMs = drawCount * THINK_TRUMP_FLASH_MS;
+    }
+
+    return THINK_ROUND_TRANSITION_BUFFER_MS + dealStepsMs + trumpFlashMs;
+}
 
 function computeSecretBotThinkDelay(game, playerId) {
     const player = game.players[playerId];
@@ -205,12 +224,12 @@ function computeSecretBotThinkDelay(game, playerId) {
 }
 
 function computeSecretBotTrumpStepDelay(trumpsPlayedSoFar = 0) {
-    // Each additional trump this turn paces slightly faster — the bot already "decided
-    // its plan" after the first one — but never fast enough to outrun what's visually
-    // happening on screen (card landing on the table, bet/target number flashing, etc).
+    // Each additional trump this turn paces a little faster than the last — but even at
+    // its fastest it never drops below ~1.6s, since the trump toast is on screen for
+    // roughly 2.5s and a bot that outruns its own toast is the fastest possible tell.
     const decay = Math.min(trumpsPlayedSoFar, 3);
-    const min = Math.max(1300, THINK_TRUMP_STEP_MIN_MS - decay * 200);
-    const max = Math.max(min + 400, THINK_TRUMP_STEP_MAX_MS - decay * 500);
+    const min = Math.max(1600, THINK_TRUMP_STEP_MIN_MS - decay * 350);
+    const max = Math.max(min + 600, THINK_TRUMP_STEP_MAX_MS - decay * 600);
     return Math.round(min + Math.random() * (max - min));
 }
 
@@ -757,4 +776,5 @@ module.exports = {
     computeSecretBotThinkDelay,
     computeSecretBotTrumpStepDelay,
     computeSecretBotFollowThroughDelay,
+    computeSecretBotRoundStartDelay,
 };
