@@ -7,6 +7,7 @@ const {
   findPublicRoom,
   startGame,
   startTutorialMatch,
+  advanceTutorialStep,
   handleTutorialHit,
   handleTutorialStand,
   resetRoomForRematch,
@@ -52,6 +53,10 @@ const {
   getTrumpDisplayInfo,
   forceKillerDeath,
 } = require('./gameLogic');
+
+const {
+  TUTORIAL_SCRIPTS
+} = require('./tutorialScripts');
 
 const app = express();
 const server = http.createServer(app);
@@ -686,6 +691,8 @@ io.on('connection', (socket) => {
     if (startResult.error) { socket.emit('error', startResult.error); return; }
 
     io.to(room.code).emit('game_started', {
+      code: room.code,
+      tutorialPlayerId: result.player.id,
       matchConfig: room.gameState.matchConfig,
       targetNumber: room.gameState.targetNumber,
       bet: room.gameState.bet,
