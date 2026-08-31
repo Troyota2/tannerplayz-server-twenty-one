@@ -14,7 +14,15 @@ const {
   resolveRound,
   applyKillerResult,
   getTrumpDisplayInfo,
+  createDeck,
+  shuffleDeck,
+  TRUMP_DEFINITIONS,
+  isBusted,
 } = require('./gameLogic');
+
+const {
+  TUTORIAL_SCRIPTS,
+} = require('./tutorialScripts');
 
 const {
   getBotPlay,
@@ -926,6 +934,169 @@ function scheduleHardCap(code, emitRoomClosed) {
   }, GAME_HARD_CAP_MS);
 }
 
+function getTutorialPlayerIds(room) {
+  const humanId = room.players.find(p => !p.isBot).id;
+  const botId = room.players.find(p => p.isBot).id;
+  return { humanId, botId };
+}
+
+function rigRoundForTutorialStep(room, step) {
+  const game = room.gameState;
+  const { humanId, botId } = getTutorialPlayerIds(room);
+
+  game.deck = shuffleDeck(createDeck());
+  game.consecutiveStands = 0;
+  game.standAgainNotice = null;
+  game.gameOver = false;
+  game.winner = null;
+  game.roundNumber = 1; // pinned at 1 so hit()'s "chance to draw a random trump" never fires mid-lesson
+  game.trumpPlayEvents = [];
+  game.pendingTrumpToastEvents = [];
+  game.pendingMoveHighlights = [];
+  game.pendingSecondChanceEvents = [];
+
+  for (const playerId of game.turnOrder) {
+    const player = game.players[playerId];
+    player.hand = [];
+    player.tableTrumps = [];
+    player.standing = false;
+    player.hasLoserCard = false;
+  }
+
+  game.targetNumber = step.rig.targetNumber ?? 21;
+  game.baseBet = step.rig.bet ?? 1;
+  game.bet = game.baseBet;
+
+  const humanHand = step.rig.playerHand || [];
+  const botHand = step.rig.opponentHand || [];
+  game.players[humanId].hand = humanHand.map(c => ({ ...c }));
+  game.players[botId].hand = botHand.map(c => ({ ...c }));
+
+  [...humanHand, ...botHand].forEach(c => {
+    const idx = game.deck.findIndex(d => d.value === c.value);
+    if (idx !== -1) game.deck.splice(idx, 1);
+  });
+
+  if (step.rig.forcedNextDraw !== undefined) {
+    const idx = game.deck.findIndex(d => d.value === step.rig.forcedNextDraw);
+    if (idx !== -1) game.deck.splice(idx, 1);
+    game.deck.push({ value: step.rig.forcedNextDraw });
+  }
+
+  if (step.rig.playerTrumps) {
+    game.players[humanId].trumps = step.rig.playerTrumps
+      .map(id => TRUMP_DEFINITIONS.find(t => t.id === id))
+      .filter(Boolean)
+      .map(t => ({ ...t }));
+  }
+
+  game.currentPlayerIndex = game.turnOrder.indexOf(step.rig.startingPlayerId === 'bot' ? botId : humanId);
+
+  room.tutorialStepIndex = step.index;
+  room.currentTutorialStep = step;
+}
+
+function startTutorialMatch(code) {
+  const room = rooms[code];
+  if (!room) return { error: 'Room not found' };
+  if (room.players.length !== 2) return { error: 'Tutorial needs a player and a dummy opponent' };
+
+  const [p1, p2] = room.players;
+  const matchConfig = { gameModes: [], killerType: 'saw' };
+  room.gameState = initializeGameState(p1, p2, matchConfig);
+  setInitialBet(room.gameState, 1);
+  room.started = true;
+
+  const script = TUTORIAL_SCRIPTS[room.tutorialType];
+  rigRoundForTutorialStep(room, { ...script[0], index: 0 });
+
+  return { success: true };
+}
+
+function advanceTutorialStep(code, onStateUpdate, nextIndex) {
+  const room = rooms[code];
+  if (!room || !room.isTutorial || !room.gameState) return;
+
+  const script = TUTORIAL_SCRIPTS[room.tutorialType];
+  const step = script[nextIndex];
+
+  if (!step) {
+    room.tutorialComplete = true;
+    onStateUpdate(code);
+    return;
+  }
+
+  rigRoundForTutorialStep(room, { ...step, index: nextIndex });
+  onStateUpdate(code);
+}
+
+function finishTutorialRound(code, onStateUpdate, standResult) {
+  const room = rooms[code];
+  if (!room || !standResult.roundOver) { onStateUpdate(code); return; }
+
+  const game = room.gameState;
+  const { loserId, tie, underhandDraws } = resolveRound(game);
+  const killerResult = applyKillerResult(game, loserId);
+  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
+  onStateUpdate(code);
+
+  const step = room.currentTutorialStep;
+  room.roundEndTimer = setTimeout(() => {
+    room.roundEndTimer = null;
+    advanceTutorialStep(code, onStateUpdate, step.index + 1);
+  }, 6000);
+}
+
+function handleTutorialHit(code, socketId, onStateUpdate) {
+  const room = rooms[code];
+  if (!room || !room.gameState || !room.currentTutorialStep) return { error: 'Tutorial not active' };
+  const step = room.currentTutorialStep;
+  if (!step.allowedActions.includes('hit')) return { error: 'tutorial_action_locked' };
+
+  const player = room.players.find(p => p.socketId === socketId);
+  if (!player) return { error: 'Player not found' };
+
+  const result = hit(room.gameState, player.id);
+  if (!result.success) return { error: result.reason };
+
+  onStateUpdate(code);
+
+  if (step.requiresAction === 'hit') {
+    const busted = isBusted(room.gameState.players[player.id], room.gameState.targetNumber);
+    if (busted) {
+      setTimeout(() => {
+        const standResult = stand(room.gameState, player.id);
+        finishTutorialRound(code, onStateUpdate, standResult);
+      }, 1400); // let them see the bust before the round resolves
+    } else {
+      setTimeout(() => advanceTutorialStep(code, onStateUpdate, step.index + 1), 1800);
+    }
+  }
+
+  return { success: true };
+}
+
+function handleTutorialStand(code, socketId, onStateUpdate) {
+  const room = rooms[code];
+  if (!room || !room.gameState || !room.currentTutorialStep) return { error: 'Tutorial not active' };
+  const step = room.currentTutorialStep;
+  if (!step.allowedActions.includes('stand')) return { error: 'tutorial_action_locked' };
+
+  const player = room.players.find(p => p.socketId === socketId);
+  if (!player) return { error: 'Player not found' };
+
+  const result = stand(room.gameState, player.id);
+  if (!result.success) return { error: result.reason };
+
+  if (step.requiresAction === 'stand') {
+    finishTutorialRound(code, onStateUpdate, result);
+  } else {
+    onStateUpdate(code);
+  }
+
+  return { success: true };
+}
+
 module.exports = {
   createRoom,
   joinRoom,
@@ -965,4 +1136,8 @@ module.exports = {
   scheduleMatchmakingFallback,
   clearMatchmakingFallback,
   KILLER_TYPES,
+  startTutorialMatch,
+  advanceTutorialStep,
+  handleTutorialHit,
+  handleTutorialStand,
 };

@@ -6,6 +6,9 @@ const {
   joinRoom,
   findPublicRoom,
   startGame,
+  startTutorialMatch,
+  handleTutorialHit,
+  handleTutorialStand,
   resetRoomForRematch,
   dealRoundStart,
   handleHit,
@@ -553,6 +556,7 @@ io.on('connection', (socket) => {
       scheduleMatchmakingFallback(room.code, handleNoOpponentFound);
     }
   });
+
   socket.on('join_room', ({ code, playerName, token, deviceId }) => {
     const error = isValidUsername(playerName);
     const activeElsewhere = findActiveRoomForDevice(deviceId);
@@ -615,6 +619,7 @@ io.on('connection', (socket) => {
 
     logActivity(`${playerName} joined room ${maskCode(room.code)}`);
   });
+
   socket.on('find_match', ({ playerName, token, deviceId }) => {
     const error = isValidUsername(playerName);
     const activeElsewhere = findActiveRoomForDevice(deviceId);
@@ -662,6 +667,45 @@ io.on('connection', (socket) => {
     startKillerVoteTimer(publicRoom.code, (c, k) => finalizeKillerVote(c, k, true));
     logActivity(`${playerName} joined public matchmaking`);
   });
+
+  socket.on('start_tutorial', ({ playerName, tutorialType }) => {
+    const error = isValidUsername(playerName);
+    if (error) { socket.emit('error', error); return; }
+
+    const room = createRoom(false, false, false);
+    room.isTutorial = true;
+    room.tutorialType = tutorialType || 'basics';
+
+    const result = joinRoom(room.code, playerName, socket.id, null, null);
+    if (result.error) { socket.emit('error', result.error); return; }
+    socket.join(room.code);
+
+    addBot(room.code);
+
+    const startResult = startTutorialMatch(room.code);
+    if (startResult.error) { socket.emit('error', startResult.error); return; }
+
+    io.to(room.code).emit('game_started', {
+      matchConfig: room.gameState.matchConfig,
+      targetNumber: room.gameState.targetNumber,
+      bet: room.gameState.bet,
+      turnOrder: room.gameState.turnOrder,
+      timerEnabled: false,
+      players: room.players.map(p => ({ id: p.id, name: p.name, isBot: p.isBot || false })),
+    });
+
+    broadcastGameState(room.code);
+    logActivity(`${playerName} started the ${room.tutorialType} tutorial`);
+  });
+
+  socket.on('tutorial_next', ({ code }) => {
+    const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
+    if (!room || !room.isTutorial || !room.currentTutorialStep) return;
+    if (room.currentTutorialStep.requiresAction !== null) return;
+    advanceTutorialStep(upperCode, broadcastGameState, room.currentTutorialStep.index + 1);
+  });
+
   socket.on('leave_lobby', (code) => {
     const result = removePlayer(socket.id);
     if (!result) return;
@@ -926,6 +970,12 @@ io.on('connection', (socket) => {
 
   socket.on('hit', (code) => {
     const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
+    if (room && room.isTutorial) {
+      const result = handleTutorialHit(upperCode, socket.id, broadcastGameState);
+      if (result.error) { socket.emit('error', result.error); return; }
+      return;
+    }
     const result = handleHit(upperCode, socket.id, broadcastGameState);
     if (result.error) { socket.emit('error', result.error); return; }
     broadcastGameState(upperCode);
@@ -934,6 +984,12 @@ io.on('connection', (socket) => {
 
   socket.on('stand', (code) => {
     const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
+    if (room && room.isTutorial) {
+      const result = handleTutorialStand(upperCode, socket.id, broadcastGameState);
+      if (result.error) { socket.emit('error', result.error); return; }
+      return;
+    }
     const result = handleStand(upperCode, socket.id, broadcastGameState);
     if (result.error) { socket.emit('error', result.error); return; }
     if (!result.result.roundOver) {
@@ -1260,6 +1316,16 @@ function broadcastGameState(code) {
         id: game.winner,
         name: room.players.find(p => p.id === game.winner)?.name || null,
       } : null,
+      isTutorial: room.isTutorial || false,
+      tutorialStep: room.isTutorial && room.currentTutorialStep ? {
+        id: room.currentTutorialStep.id,
+        instruction: room.currentTutorialStep.instruction,
+        allowedActions: room.currentTutorialStep.allowedActions,
+        requiresAction: room.currentTutorialStep.requiresAction,
+        stepNumber: room.currentTutorialStep.index + 1,
+        totalSteps: TUTORIAL_SCRIPTS[room.tutorialType].length,
+      } : null,
+      tutorialComplete: !!room.tutorialComplete,
       timerEnabled: room.timerEnabled,
     });
   });
