@@ -1063,14 +1063,8 @@ function handleTutorialHit(code, socketId, onStateUpdate) {
 
   if (step.requiresAction === 'hit') {
     const busted = isBusted(room.gameState.players[player.id], room.gameState.targetNumber);
-    if (busted) {
-      setTimeout(() => {
-        const standResult = stand(room.gameState, player.id);
-        finishTutorialRound(code, onStateUpdate, standResult);
-      }, 1400); // let them see the bust before the round resolves
-    } else {
-      setTimeout(() => advanceTutorialStep(code, onStateUpdate, step.index + 1), 1800);
-    }
+    const delay = busted ? 2200 : 1800;
+    setTimeout(() => advanceTutorialStep(code, onStateUpdate, step.index + 1), delay);
   }
 
   return { success: true };
@@ -1088,10 +1082,10 @@ function handleTutorialStand(code, socketId, onStateUpdate) {
   const result = stand(room.gameState, player.id);
   if (!result.success) return { error: result.reason };
 
+  onStateUpdate(code);
+
   if (step.requiresAction === 'stand') {
-    finishTutorialRound(code, onStateUpdate, result);
-  } else {
-    onStateUpdate(code);
+    setTimeout(() => advanceTutorialStep(code, onStateUpdate, step.index + 1), 1800);
   }
 
   return { success: true };
