@@ -58,6 +58,72 @@ const BASICS_STEPS = [
     highlightElements: ['my-hand-value', 'target-number'],
     highlightButton: 'hit',
   },
+  {
+    id: 'loser_card',
+    instruction: "One more thing before we move on: if you ever run out of time on your turn, you're given a LOSER card, like the one shown in your hand now. A LOSER card means you automatically lose the round, no matter what you're holding.",
+    rig: {
+      reset: true,
+      targetNumber: 21,
+      bet: 2,
+      playerHand: [{ value: 5, hidden: false }, { value: 4, hidden: false }],
+      opponentHand: [{ value: 6, hidden: true }, { value: 8, hidden: false }],
+      startingPlayerId: 'player',
+      forceLoserCard: true,
+    },
+    allowedActions: [],
+    requiresAction: null,
+    successMessage: null,
+    highlightElements: ['my-hand'],
+    highlightButton: null,
+  },
+  {
+    id: 'losing_round',
+    instruction: "Because of that LOSER card, you're about to lose this round. Every round you lose pushes the killer toward you — right now, that's the Saw. Tap Next to see what happens.",
+    rig: {
+      resolveAsLoss: true,
+    },
+    allowedActions: [],
+    requiresAction: null,
+    noManualAdvance: true,
+    successMessage: null,
+    highlightElements: ['killer-status-bar'],
+    highlightButton: null,
+  },
+  {
+    id: 'bet_growing',
+    instruction: "Notice the Bet is higher now — it climbs automatically each round, so the longer a match goes, the more dangerous every loss becomes.",
+    rig: {
+      reset: true,
+      targetNumber: 21,
+      bet: 3,
+      playerHand: [{ value: 6, hidden: false }, { value: 5, hidden: false }],
+      opponentHand: [{ value: 5, hidden: true }, { value: 7, hidden: false }],
+      startingPlayerId: 'player',
+    },
+    allowedActions: [],
+    requiresAction: null,
+    successMessage: null,
+    highlightElements: ['current-bet'],
+    highlightButton: null,
+  },
+  {
+    id: 'trump_intro',
+    instruction: "These are Trump Cards — they bend the rules in your favor. You've got one now: One-Up, which raises the bet by 1. Tap the Trumps button below, then tap the card once to see what it does, and tap it again (or double-tap) to play it.",
+    rig: {
+      reset: true,
+      targetNumber: 21,
+      bet: 1,
+      playerHand: [{ value: 6, hidden: false }, { value: 5, hidden: false }],
+      opponentHand: [{ value: 4, hidden: true }, { value: 6, hidden: false }],
+      startingPlayerId: 'player',
+      grantTrumps: ['one_up'],
+    },
+    allowedActions: ['trump'],
+    requiresAction: 'trump',
+    successMessage: "Trump played! There are dozens more — we'll cover them in a future tutorial.",
+    highlightElements: ['trumps-fab'],
+    highlightButton: null,
+  },
 ];
 
 const TUTORIAL_SCRIPTS = {
@@ -65,5 +131,5 @@ const TUTORIAL_SCRIPTS = {
 };
 
 module.exports = {
-    TUTORIAL_SCRIPTS
+    TUTORIAL_SCRIPTS,
 };
