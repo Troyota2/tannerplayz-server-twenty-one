@@ -977,8 +977,6 @@ function rigRoundForTutorialStep(room, step) {
       if (idx !== -1) game.deck.splice(idx, 1);
     });
 
-    // Build a real deal sequence so the client plays the normal card-flip
-    // deal-in animation instead of the hand just silently swapping.
     game.dealSequence = [];
     const dealOrder = [humanId, botId];
     dealOrder.forEach(pid => {
@@ -992,14 +990,8 @@ function rigRoundForTutorialStep(room, step) {
       game.dealSequence.push({ playerId: pid, type: 'shown' });
     });
 
-    game.currentPlayerIndex = game.turnOrder.indexOf(
-      step.rig.startingPlayerId === 'bot' ? botId : humanId
-    );
-
     room.justDealt = true;
   } else {
-    // Continuing steps never touch the existing hand — the next forced
-    // card is all that changes, so the client animates it like a normal hit.
     game.dealSequence = null;
     game.consecutiveStands = 0;
     room.justDealt = false;
@@ -1017,8 +1009,13 @@ function rigRoundForTutorialStep(room, step) {
     game.deck.push({ value: step.rig.forcedNextDraw });
   }
 
+  game.currentPlayerIndex = game.turnOrder.indexOf(
+    step.rig.startingPlayerId === 'bot' ? botId : humanId
+  );
+
   room.tutorialStepIndex = step.index;
   room.currentTutorialStep = step;
+  room.tutorialAwaitingNext = false;
 }
 
 function startTutorialMatch(code) {
@@ -1047,6 +1044,7 @@ function advanceTutorialStep(code, onStateUpdate, nextIndex) {
 
   if (!step) {
     room.tutorialComplete = true;
+    room.tutorialAwaitingNext = false;
     onStateUpdate(code);
     return;
   }
@@ -1077,6 +1075,7 @@ function handleTutorialHit(code, socketId, onStateUpdate) {
   if (!room || !room.gameState || !room.currentTutorialStep) return { error: 'Tutorial not active' };
   const step = room.currentTutorialStep;
   if (!step.allowedActions.includes('hit')) return { error: 'tutorial_action_locked' };
+  if (room.tutorialAwaitingNext) return { error: 'tutorial_action_locked' };
 
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
@@ -1084,14 +1083,11 @@ function handleTutorialHit(code, socketId, onStateUpdate) {
   const result = hit(room.gameState, player.id);
   if (!result.success) return { error: result.reason };
 
-  onStateUpdate(code);
-
   if (step.requiresAction === 'hit') {
-    const busted = isBusted(room.gameState.players[player.id], room.gameState.targetNumber);
-    const delay = busted ? 2200 : 1800;
-    setTimeout(() => advanceTutorialStep(code, onStateUpdate, step.index + 1), delay);
+    room.tutorialAwaitingNext = true;
   }
 
+  onStateUpdate(code);
   return { success: true };
 }
 
@@ -1100,6 +1096,7 @@ function handleTutorialStand(code, socketId, onStateUpdate) {
   if (!room || !room.gameState || !room.currentTutorialStep) return { error: 'Tutorial not active' };
   const step = room.currentTutorialStep;
   if (!step.allowedActions.includes('stand')) return { error: 'tutorial_action_locked' };
+  if (room.tutorialAwaitingNext) return { error: 'tutorial_action_locked' };
 
   const player = room.players.find(p => p.socketId === socketId);
   if (!player) return { error: 'Player not found' };
@@ -1107,12 +1104,11 @@ function handleTutorialStand(code, socketId, onStateUpdate) {
   const result = stand(room.gameState, player.id);
   if (!result.success) return { error: result.reason };
 
-  onStateUpdate(code);
-
   if (step.requiresAction === 'stand') {
-    setTimeout(() => advanceTutorialStep(code, onStateUpdate, step.index + 1), 1800);
+    room.tutorialAwaitingNext = true;
   }
 
+  onStateUpdate(code);
   return { success: true };
 }
 

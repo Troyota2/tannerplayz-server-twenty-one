@@ -709,8 +709,10 @@ io.on('connection', (socket) => {
     const upperCode = code.toUpperCase();
     const room = getRoom(upperCode);
     if (!room || !room.isTutorial || !room.currentTutorialStep) return;
-    if (room.currentTutorialStep.requiresAction !== null) return;
-    advanceTutorialStep(upperCode, broadcastGameState, room.currentTutorialStep.index + 1);
+    const step = room.currentTutorialStep;
+    const canAdvance = step.requiresAction === null || room.tutorialAwaitingNext;
+    if (!canAdvance) return;
+    advanceTutorialStep(upperCode, broadcastGameState, step.index + 1);
   });
 
   socket.on('leave_lobby', (code) => {
@@ -1335,6 +1337,7 @@ function broadcastGameState(code) {
         stepNumber: room.currentTutorialStep.index + 1,
         totalSteps: TUTORIAL_SCRIPTS[room.tutorialType].length,
       } : null,
+      tutorialAwaitingNext: !!room.tutorialAwaitingNext,
       tutorialComplete: !!room.tutorialComplete,
       timerEnabled: room.timerEnabled,
     });
