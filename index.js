@@ -709,6 +709,7 @@ io.on('connection', (socket) => {
     const upperCode = code.toUpperCase();
     const room = getRoom(upperCode);
     if (!room || !room.isTutorial || !room.currentTutorialStep) return;
+    if (room.roundEndTimer) return;
     const step = room.currentTutorialStep;
     const canAdvance = step.requiresAction === null || room.tutorialAwaitingNext;
     if (!canAdvance) return;
@@ -1015,8 +1016,12 @@ io.on('connection', (socket) => {
 
   socket.on('play_trump', ({ code, trumpIndex }) => {
     const upperCode = code.toUpperCase();
+    const room = getRoom(upperCode);
     const result = handlePlayTrump(upperCode, socket.id, trumpIndex, broadcastGameState);
     if (result.error) { socket.emit('error', result.error); return; }
+    if (room && room.isTutorial && room.currentTutorialStep && room.currentTutorialStep.requiresAction === 'trump') {
+      room.tutorialAwaitingNext = true;
+    }
     broadcastGameState(upperCode);
   });
 
@@ -1331,6 +1336,7 @@ function broadcastGameState(code) {
         instruction: room.currentTutorialStep.instruction,
         allowedActions: room.currentTutorialStep.allowedActions,
         requiresAction: room.currentTutorialStep.requiresAction,
+        noManualAdvance: !!room.currentTutorialStep.noManualAdvance,
         successMessage: room.currentTutorialStep.successMessage || null,
         highlightElements: room.currentTutorialStep.highlightElements || [],
         highlightButton: room.currentTutorialStep.highlightButton || null,

@@ -990,6 +990,17 @@ function rigRoundForTutorialStep(room, step) {
       game.dealSequence.push({ playerId: pid, type: 'shown' });
     });
 
+    if (step.rig.forceLoserCard) {
+      game.players[humanId].hasLoserCard = true;
+    }
+
+    if (step.rig.grantTrumps) {
+      game.players[humanId].trumps = step.rig.grantTrumps
+        .map(id => TRUMP_DEFINITIONS.find(t => t.id === id))
+        .filter(Boolean)
+        .map(t => ({ ...t }));
+    }
+
     room.justDealt = true;
   } else {
     game.dealSequence = null;
@@ -1035,6 +1046,8 @@ function startTutorialMatch(code) {
   return { success: true };
 }
 
+const TUTORIAL_ROUND_END_DELAY_MS = 9500;
+
 function advanceTutorialStep(code, onStateUpdate, nextIndex) {
   const room = rooms[code];
   if (!room || !room.isTutorial || !room.gameState) return;
@@ -1049,8 +1062,39 @@ function advanceTutorialStep(code, onStateUpdate, nextIndex) {
     return;
   }
 
+  if (step.rig.resolveAsLoss) {
+    resolveTutorialLossStep(room, code, onStateUpdate, { ...step, index: nextIndex });
+    return;
+  }
+
   rigRoundForTutorialStep(room, { ...step, index: nextIndex });
   onStateUpdate(code);
+}
+
+function resolveTutorialLossStep(room, code, onStateUpdate, step) {
+  const game = room.gameState;
+  room.tutorialStepIndex = step.index;
+  room.currentTutorialStep = step;
+  room.tutorialAwaitingNext = false;
+
+  const { loserId, tie, underhandDraws } = resolveRound(game);
+  const killerResult = applyKillerResult(game, loserId);
+  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
+
+  onStateUpdate(code);
+
+  room.roundEndTimer = setTimeout(() => {
+    room.roundEndTimer = null;
+    const script = TUTORIAL_SCRIPTS[room.tutorialType];
+    const nextStep = script[step.index + 1];
+    if (!nextStep) {
+      room.tutorialComplete = true;
+      onStateUpdate(code);
+      return;
+    }
+    rigRoundForTutorialStep(room, { ...nextStep, index: step.index + 1 });
+    onStateUpdate(code);
+  }, TUTORIAL_ROUND_END_DELAY_MS);
 }
 
 function finishTutorialRound(code, onStateUpdate, standResult) {
