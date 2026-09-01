@@ -944,53 +944,78 @@ function rigRoundForTutorialStep(room, step) {
   const game = room.gameState;
   const { humanId, botId } = getTutorialPlayerIds(room);
 
-  game.deck = shuffleDeck(createDeck());
-  game.consecutiveStands = 0;
-  game.standAgainNotice = null;
-  game.gameOver = false;
-  game.winner = null;
-  game.roundNumber = 1; // pinned at 1 so hit()'s "chance to draw a random trump" never fires mid-lesson
-  game.trumpPlayEvents = [];
-  game.pendingTrumpToastEvents = [];
-  game.pendingMoveHighlights = [];
-  game.pendingSecondChanceEvents = [];
+  if (step.rig.reset) {
+    game.deck = shuffleDeck(createDeck());
+    game.consecutiveStands = 0;
+    game.standAgainNotice = null;
+    game.gameOver = false;
+    game.winner = null;
+    game.roundNumber = 1;
+    game.trumpPlayEvents = [];
+    game.pendingTrumpToastEvents = [];
+    game.pendingMoveHighlights = [];
+    game.pendingSecondChanceEvents = [];
 
-  for (const playerId of game.turnOrder) {
-    const player = game.players[playerId];
-    player.hand = [];
-    player.tableTrumps = [];
-    player.standing = false;
-    player.hasLoserCard = false;
+    for (const playerId of game.turnOrder) {
+      const player = game.players[playerId];
+      player.hand = [];
+      player.tableTrumps = [];
+      player.trumps = [];
+      player.standing = false;
+      player.hasLoserCard = false;
+    }
+
+    game.targetNumber = step.rig.targetNumber ?? 21;
+    game.baseBet = step.rig.bet ?? 1;
+    game.bet = game.baseBet;
+
+    const humanHand = step.rig.playerHand || [];
+    const botHand = step.rig.opponentHand || [];
+
+    [...humanHand, ...botHand].forEach(c => {
+      const idx = game.deck.findIndex(d => d.value === c.value);
+      if (idx !== -1) game.deck.splice(idx, 1);
+    });
+
+    // Build a real deal sequence so the client plays the normal card-flip
+    // deal-in animation instead of the hand just silently swapping.
+    game.dealSequence = [];
+    const dealOrder = [humanId, botId];
+    dealOrder.forEach(pid => {
+      const src = pid === humanId ? humanHand : botHand;
+      game.players[pid].hand.push({ ...src[0] });
+      game.dealSequence.push({ playerId: pid, type: 'hidden' });
+    });
+    dealOrder.forEach(pid => {
+      const src = pid === humanId ? humanHand : botHand;
+      game.players[pid].hand.push({ ...src[1] });
+      game.dealSequence.push({ playerId: pid, type: 'shown' });
+    });
+
+    game.currentPlayerIndex = game.turnOrder.indexOf(
+      step.rig.startingPlayerId === 'bot' ? botId : humanId
+    );
+
+    room.justDealt = true;
+  } else {
+    // Continuing steps never touch the existing hand — the next forced
+    // card is all that changes, so the client animates it like a normal hit.
+    game.dealSequence = null;
+    game.consecutiveStands = 0;
+    room.justDealt = false;
+
+    if (step.rig.clearStanding) {
+      game.players[humanId].standing = false;
+      game.players[humanId].hasLoserCard = false;
+      game.players[botId].standing = false;
+    }
   }
-
-  game.targetNumber = step.rig.targetNumber ?? 21;
-  game.baseBet = step.rig.bet ?? 1;
-  game.bet = game.baseBet;
-
-  const humanHand = step.rig.playerHand || [];
-  const botHand = step.rig.opponentHand || [];
-  game.players[humanId].hand = humanHand.map(c => ({ ...c }));
-  game.players[botId].hand = botHand.map(c => ({ ...c }));
-
-  [...humanHand, ...botHand].forEach(c => {
-    const idx = game.deck.findIndex(d => d.value === c.value);
-    if (idx !== -1) game.deck.splice(idx, 1);
-  });
 
   if (step.rig.forcedNextDraw !== undefined) {
     const idx = game.deck.findIndex(d => d.value === step.rig.forcedNextDraw);
     if (idx !== -1) game.deck.splice(idx, 1);
     game.deck.push({ value: step.rig.forcedNextDraw });
   }
-
-  if (step.rig.playerTrumps) {
-    game.players[humanId].trumps = step.rig.playerTrumps
-      .map(id => TRUMP_DEFINITIONS.find(t => t.id === id))
-      .filter(Boolean)
-      .map(t => ({ ...t }));
-  }
-
-  game.currentPlayerIndex = game.turnOrder.indexOf(step.rig.startingPlayerId === 'bot' ? botId : humanId);
 
   room.tutorialStepIndex = step.index;
   room.currentTutorialStep = step;
