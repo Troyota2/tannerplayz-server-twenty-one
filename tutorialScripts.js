@@ -12,6 +12,9 @@ const BASICS_STEPS = [
     },
     allowedActions: [],
     requiresAction: null,
+    successMessage: null,
+    highlightElements: ['target-number', 'my-hand-value'],
+    highlightButton: null,
   },
   {
     id: 'hit',
@@ -21,6 +24,9 @@ const BASICS_STEPS = [
     },
     allowedActions: ['hit'],
     requiresAction: 'hit',
+    successMessage: "Nice hit! Watch your total update below.",
+    highlightElements: ['my-hand-value'],
+    highlightButton: 'hit',
   },
   {
     id: 'stand',
@@ -35,6 +41,9 @@ const BASICS_STEPS = [
     },
     allowedActions: ['stand'],
     requiresAction: 'stand',
+    successMessage: "Smart stand — that's a strong total to lock in.",
+    highlightElements: ['my-hand-value', 'target-number'],
+    highlightButton: 'stand',
   },
   {
     id: 'busting',
@@ -45,6 +54,9 @@ const BASICS_STEPS = [
     },
     allowedActions: ['hit'],
     requiresAction: 'hit',
+    successMessage: "That's a bust! Now you've seen what happens when you go over.",
+    highlightElements: ['my-hand-value', 'target-number'],
+    highlightButton: 'hit',
   },
 ];
 
@@ -52,4 +64,6 @@ const TUTORIAL_SCRIPTS = {
   basics: BASICS_STEPS,
 };
 
-module.exports = { TUTORIAL_SCRIPTS };
+module.exports = {
+    TUTORIAL_SCRIPTS
+};
