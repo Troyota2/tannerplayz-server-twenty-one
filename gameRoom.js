@@ -18,6 +18,7 @@ const {
   shuffleDeck,
   TRUMP_DEFINITIONS,
   isBusted,
+  forceKillerDeath,
 } = require('./gameLogic');
 
 const {
@@ -1142,6 +1143,7 @@ function resolveTutorialForfeitStep(room, code, onStateUpdate, emitForfeit, step
   setTimeout(() => {
     const r = rooms[code];
     if (!r || !r.gameState) return;
+    forceKillerDeath(r.gameState, botId);
     r.gameState.gameOver = true;
     r.gameState.winner = humanId;
     onStateUpdate(code);
