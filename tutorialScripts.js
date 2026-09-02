@@ -1,7 +1,7 @@
 const BASICS_STEPS = [
   {
     id: 'orientation',
-    instruction: "Sit down. You and your opponent each get a hand — get as close to the Target Number as you can without busting, and beat whatever they land on. Lose, and you'll wish you hadn't. Take a look at your hand, then tap Next when you're ready to find out how this ends for you.",
+    instruction: "Welcome, take a seat, and lets show you how things work around here. You know how to play Blackjack right? You and your opponent each get a hand — get as close to the Target as you can without going over, and beat whatever they land on. Lose, and you'll wish you hadn't. Take a look at your hand, then tap Next when you're ready to get started.",
     rig: {
       reset: true,
       targetNumber: 21,
@@ -18,19 +18,19 @@ const BASICS_STEPS = [
   },
   {
     id: 'hit',
-    instruction: "You're at 11 — plenty of room before you bust, for now. Tap Hit and draw again. Let's see how far your luck holds.",
+    instruction: "You're at 11 — plenty of room before you bust, for now. Tap Hit to draw again. Let's see how far your luck holds.",
     rig: {
       forcedNextDraw: 3,
     },
     allowedActions: ['hit'],
     requiresAction: 'hit',
-    successMessage: "Good. Your total climbed. Don't get comfortable.",
+    successMessage: "Good. Your total climbed closer. Don't get comfortable though.",
     highlightElements: ['my-hand-value'],
     highlightButton: 'hit',
   },
   {
     id: 'stand',
-    instruction: "New hand. You're at 19 — one card away from ruining it. Tap Stand and lock it in, unless you enjoy tempting fate.",
+    instruction: "New hand. You're at 19 — one card away from ruining it. Tap Stand to lock it in, unless you enjoy tempting fate.",
     rig: {
       reset: true,
       targetNumber: 21,
@@ -41,20 +41,20 @@ const BASICS_STEPS = [
     },
     allowedActions: ['stand'],
     requiresAction: 'stand',
-    successMessage: "Smart. You knew when to stop. Not everyone does.",
+    successMessage: "Smart. You knew when to stop. It won't be this easy telling when to Stand in the future though.",
     highlightElements: ['my-hand-value', 'target-number'],
     highlightButton: 'stand',
   },
   {
     id: 'busting',
-    instruction: "This time, hitting sends you past 21. Do it anyway — I want you to see exactly what losing your nerve looks like.",
+    instruction: "This time, hitting may send you past 21. Do it anyway — I want you to see exactly what's at stake here.",
     rig: {
       clearStanding: true,
       forcedNextDraw: 5,
     },
     allowedActions: ['hit'],
     requiresAction: 'hit',
-    successMessage: "There it is — a bust. That's one way to lose. Not the only one.",
+    successMessage: "Oops, looks like you busted. Unless you opponent ends with a bigger bust than you, you're not where you want to be.",
     highlightElements: ['my-hand-value', 'target-number'],
     highlightButton: 'hit',
   },
@@ -73,26 +73,26 @@ const BASICS_STEPS = [
     allowedActions: [],
     requiresAction: null,
     noManualAdvance: true,
-    successMessage: "Too slow. That's a LOSER card now — see it in your hand? Doesn't matter what you were holding. You lose this round, guaranteed.",
+    successMessage: "Times up! That's a LOSER card infront of you. Doesn't matter what you were holding, you lose this round, guaranteed.",
     highlightElements: ['timer-bar-standard'],
     highlightButton: null,
   },
   {
     id: 'losing_round',
-    instruction: "That LOSER card just cost you the round. Every loss pushes the killer a little closer — right now, that's the Saw. Watch.",
+    instruction: "Both you and your opponent passed - the round is over, you lost. Take a look at that Saw. Hope you aren't claustrophobic.",
     rig: {
       resolveAsLoss: true,
     },
     allowedActions: [],
     requiresAction: null,
     noManualAdvance: true,
-    successMessage: "The saw doesn't wait.",
+    successMessage: "The Saw doesn't stop for you. Better be careful.",
     highlightElements: ['killer-status-bar'],
     highlightButton: null,
   },
   {
     id: 'bet_growing',
-    instruction: "Notice the bet climbed. It always does — the longer this goes, the more every mistake costs you. That's not a bug. That's the whole point.",
+    instruction: "Notice the bet climbed. At the end of each round, the bet increases, and the riskier losing gets.",
     rig: {
       reset: true,
       targetNumber: 21,
@@ -109,7 +109,7 @@ const BASICS_STEPS = [
   },
   {
     id: 'trump_intro',
-    instruction: "Not everything here is stacked against you. That's a Trump card — it bends the rules in your favor, if you're willing to use it. Tap Trumps below, tap the card to see what it does, then play it. Might be the only mercy you get.",
+    instruction: "Don't worry, you don't have to rely on luck only. That's a Trump card — it can bend the rules in your favor if you're smart. Tap Trumps below, tap the card to see what it does, then play it. Might be the only mercy you get.",
     rig: {
       reset: true,
       targetNumber: 21,
@@ -121,7 +121,7 @@ const BASICS_STEPS = [
     },
     allowedActions: ['trump'],
     requiresAction: 'trump',
-    successMessage: "Played. There are dozens more like it. I'll show you the rest, eventually.",
+    successMessage: "Played, look at your bet now. There are dozens more like it, you'll receive them as the game goes on.",
     highlightElements: ['trumps-fab'],
     highlightButton: null,
   },
