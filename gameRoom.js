@@ -999,7 +999,12 @@ function rigRoundForTutorialStep(room, step) {
         .map(id => TRUMP_DEFINITIONS.find(t => t.id === id))
         .filter(Boolean)
         .map(t => ({ ...t }));
+      game.dealSequence.push({ playerId: humanId, type: 'trump' });
     }
+
+    game.currentPlayerIndex = game.turnOrder.indexOf(
+      step.rig.startingPlayerId === 'bot' ? botId : humanId
+    );
 
     room.justDealt = true;
   } else {
@@ -1019,10 +1024,6 @@ function rigRoundForTutorialStep(room, step) {
     if (idx !== -1) game.deck.splice(idx, 1);
     game.deck.push({ value: step.rig.forcedNextDraw });
   }
-
-  game.currentPlayerIndex = game.turnOrder.indexOf(
-    step.rig.startingPlayerId === 'bot' ? botId : humanId
-  );
 
   room.tutorialStepIndex = step.index;
   room.currentTutorialStep = step;
@@ -1048,6 +1049,7 @@ function startTutorialMatch(code) {
 }
 
 const TUTORIAL_ROUND_END_DELAY_MS = 6000;
+const TUTORIAL_BOT_THINK_MS = 1800;
 
 function scheduleTutorialTimeout(room, code, onStateUpdate, step) {
   if (room.tutorialTimeoutTimer) clearTimeout(room.tutorialTimeoutTimer);
@@ -1058,13 +1060,67 @@ function scheduleTutorialTimeout(room, code, onStateUpdate, step) {
   room.tutorialTimeoutTimer = setTimeout(() => {
     room.tutorialTimeoutTimer = null;
     room.tutorialTimerActive = false;
-    const { humanId } = getTutorialPlayerIds(room);
-    if (room.gameState && room.gameState.players[humanId]) {
-      room.gameState.players[humanId].hasLoserCard = true;
+    const { humanId, botId } = getTutorialPlayerIds(room);
+    const targetId = step.rig.timeoutFor === 'bot' ? botId : humanId;
+    if (room.gameState && room.gameState.players[targetId]) {
+      room.gameState.players[targetId].hasLoserCard = true;
     }
     room.tutorialAwaitingNext = true;
     onStateUpdate(code);
   }, step.rig.simulateTimeout);
+}
+
+function executeTutorialBotTurn(room, code, onStateUpdate, step) {
+  const { botId } = getTutorialPlayerIds(room);
+  const { action, forcedNextDraw } = step.rig.botTurn;
+
+  if (forcedNextDraw !== undefined) {
+    const game = room.gameState;
+    const idx = game.deck.findIndex(d => d.value === forcedNextDraw);
+    if (idx !== -1) game.deck.splice(idx, 1);
+    game.deck.push({ value: forcedNextDraw });
+  }
+
+  setTimeout(() => {
+    const r = rooms[code];
+    if (!r || !r.gameState || !r.currentTutorialStep || r.currentTutorialStep.index !== step.index) return;
+    if (action === 'hit') {
+      hit(r.gameState, botId);
+    } else {
+      stand(r.gameState, botId);
+    }
+    r.tutorialAwaitingNext = true;
+    onStateUpdate(code);
+  }, TUTORIAL_BOT_THINK_MS);
+}
+
+function resolveTutorialRoundStep(room, code, onStateUpdate, step) {
+  const game = room.gameState;
+  room.tutorialStepIndex = step.index;
+  room.currentTutorialStep = step;
+  room.tutorialAwaitingNext = false;
+
+  const { loserId, tie, underhandDraws } = resolveRound(game);
+  const killerResult = applyKillerResult(game, loserId);
+  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
+
+  onStateUpdate(code);
+
+  room.roundEndTimer = setTimeout(() => {
+    room.roundEndTimer = null;
+    room.tutorialAwaitingNext = true;
+    onStateUpdate(code);
+  }, TUTORIAL_ROUND_END_DELAY_MS);
+}
+
+function resolveTutorialForfeitStep(room, code, onStateUpdate, step) {
+  const { humanId } = getTutorialPlayerIds(room);
+  room.tutorialStepIndex = step.index;
+  room.currentTutorialStep = step;
+  room.tutorialAwaitingNext = false;
+  room.gameState.gameOver = true;
+  room.gameState.winner = humanId;
+  onStateUpdate(code);
 }
 
 function advanceTutorialStep(code, onStateUpdate, nextIndex) {
@@ -1084,53 +1140,34 @@ function advanceTutorialStep(code, onStateUpdate, nextIndex) {
     return;
   }
 
-  if (step.rig.resolveAsLoss) {
-    resolveTutorialLossStep(room, code, onStateUpdate, { ...step, index: nextIndex });
+  const indexedStep = { ...step, index: nextIndex };
+
+  if (indexedStep.rig.resolveRound) {
+    resolveTutorialRoundStep(room, code, onStateUpdate, indexedStep);
     return;
   }
 
-  rigRoundForTutorialStep(room, { ...step, index: nextIndex });
-  onStateUpdate(code);
-
-  if (step.rig.simulateTimeout) {
-    scheduleTutorialTimeout(room, code, onStateUpdate, { ...step, index: nextIndex });
+  if (indexedStep.rig.opponentForfeits) {
+    resolveTutorialForfeitStep(room, code, onStateUpdate, indexedStep);
+    return;
   }
-}
 
-function resolveTutorialLossStep(room, code, onStateUpdate, step) {
-  const game = room.gameState;
-  room.tutorialStepIndex = step.index;
-  room.currentTutorialStep = step;
-  room.tutorialAwaitingNext = false;
-
-  const { loserId, tie, underhandDraws } = resolveRound(game);
-  const killerResult = applyKillerResult(game, loserId);
-  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
-
-  onStateUpdate(code);
-
-  room.roundEndTimer = setTimeout(() => {
-    room.roundEndTimer = null;
-    room.tutorialAwaitingNext = true;
+  if (indexedStep.rig.botTurn) {
+    room.tutorialStepIndex = nextIndex;
+    room.currentTutorialStep = indexedStep;
+    room.tutorialAwaitingNext = false;
     onStateUpdate(code);
-  }, TUTORIAL_ROUND_END_DELAY_MS);
-}
+    executeTutorialBotTurn(room, code, onStateUpdate, indexedStep);
+    return;
+  }
 
-function finishTutorialRound(code, onStateUpdate, standResult) {
-  const room = rooms[code];
-  if (!room || !standResult.roundOver) { onStateUpdate(code); return; }
+  rigRoundForTutorialStep(room, indexedStep);
 
-  const game = room.gameState;
-  const { loserId, tie, underhandDraws } = resolveRound(game);
-  const killerResult = applyKillerResult(game, loserId);
-  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
+  if (indexedStep.rig.simulateTimeout) {
+    scheduleTutorialTimeout(room, code, onStateUpdate, indexedStep);
+  }
+
   onStateUpdate(code);
-
-  const step = room.currentTutorialStep;
-  room.roundEndTimer = setTimeout(() => {
-    room.roundEndTimer = null;
-    advanceTutorialStep(code, onStateUpdate, step.index + 1);
-  }, 6000);
 }
 
 function handleTutorialHit(code, socketId, onStateUpdate) {
