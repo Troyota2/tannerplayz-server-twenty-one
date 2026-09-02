@@ -1002,6 +1002,13 @@ function rigRoundForTutorialStep(room, step) {
       game.dealSequence.push({ playerId: humanId, type: 'trump' });
     }
 
+    if (step.rig.grantBotTrumps) {
+      game.players[botId].trumps = step.rig.grantBotTrumps
+        .map(id => TRUMP_DEFINITIONS.find(t => t.id === id))
+        .filter(Boolean)
+        .map(t => ({ ...t }));
+    }
+
     game.currentPlayerIndex = game.turnOrder.indexOf(
       step.rig.startingPlayerId === 'bot' ? botId : humanId
     );
@@ -1009,7 +1016,6 @@ function rigRoundForTutorialStep(room, step) {
     room.justDealt = true;
   } else {
     game.dealSequence = null;
-    game.consecutiveStands = 0;
     room.justDealt = false;
 
     if (step.rig.clearStanding) {
@@ -1072,7 +1078,7 @@ function scheduleTutorialTimeout(room, code, onStateUpdate, step) {
 
 function executeTutorialBotTurn(room, code, onStateUpdate, step) {
   const { botId } = getTutorialPlayerIds(room);
-  const { action, forcedNextDraw } = step.rig.botTurn;
+  const { action, forcedNextDraw, trumpId } = step.rig.botTurn;
 
   if (forcedNextDraw !== undefined) {
     const game = room.gameState;
@@ -1086,6 +1092,10 @@ function executeTutorialBotTurn(room, code, onStateUpdate, step) {
     if (!r || !r.gameState || !r.currentTutorialStep || r.currentTutorialStep.index !== step.index) return;
     if (action === 'hit') {
       hit(r.gameState, botId);
+    } else if (action === 'trump') {
+      const botPlayer = r.gameState.players[botId];
+      const trumpIdx = botPlayer.trumps.findIndex(t => t.id === trumpId);
+      if (trumpIdx !== -1) playTrump(r.gameState, botId, trumpIdx);
     } else {
       stand(r.gameState, botId);
     }
