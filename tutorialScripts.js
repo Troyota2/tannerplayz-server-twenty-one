@@ -6,7 +6,7 @@ const BASICS_STEPS = [
   // Round 1 — hit/stand basics, reading the bot's visible actions, close reveal
   {
     id: 'orientation',
-    instruction: "Sit down. Good, you already look nervous — smart. Here's how this works: you and your opponent each get a hand, and everything comes down to one number. Get as close to the Target as you can without crawling past it, and hope it beats whatever they're sitting on. Miss, and you'll find out exactly what's waiting on the other side. Take a look at your cards, then tap Next when you're ready to see how this goes for you.",
+    instruction: "Welcome. Good, you already look nervous — smart. Here's how this works: you and your opponent each get a hand, and everything comes down to one number. Get as close to the Target as you can without crawling past it, and hope it beats whatever they're sitting on. Miss, and you'll find out exactly what's waiting on the other side. Take a look at your cards, then tap Next when you're ready to see how this goes for you.",
     rig: {
       reset: true,
       targetNumber: 21,
@@ -140,7 +140,7 @@ const BASICS_STEPS = [
   },
   {
     id: 'trump_breaks_streak',
-    instruction: "Your turn — but don't stand yet. You're holding something they don't know exists. Tap Trumps below, then play Go For 17, and watch their eighteen turn into a problem.",
+    instruction: "Your turn — but don't stand yet. You're holding something they don't know exists. Tap Trumps below, then play Go For 17, and watch their confidence transform into panic.",
     rig: {},
     allowedActions: ['trump'],
     requiresAction: 'trump',
@@ -154,7 +154,7 @@ const BASICS_STEPS = [
     rig: {},
     allowedActions: ['stand'],
     requiresAction: 'stand',
-    successMessage: "Locked in. Their turn again — and they still have no idea the ground just moved under them.",
+    successMessage: "Locked in. Their turn again — and they have very little that they can do to help themselves.",
     highlightElements: ['my-hand-value', 'target-number'],
     highlightButton: 'stand',
   },
@@ -165,7 +165,7 @@ const BASICS_STEPS = [
     allowedActions: [],
     requiresAction: null,
     noManualAdvance: true,
-    successMessage: "They stood again, still none the wiser. Two in a row — this round's done.",
+    successMessage: "They stood again, nothing left to do. Two in a row — this round's done.",
     highlightElements: ['opponent-hand-value'],
     highlightButton: null,
   },
