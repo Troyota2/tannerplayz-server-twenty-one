@@ -1054,8 +1054,8 @@ function startTutorialMatch(code) {
   return { success: true };
 }
 
-const TUTORIAL_ROUND_END_DELAY_MS = 6000;
-const TUTORIAL_BOT_THINK_MS = 1800;
+const TUTORIAL_ROUND_END_DELAY_MS = 9000;
+const TUTORIAL_BOT_THINK_MS = 2800;
 
 function scheduleTutorialTimeout(room, code, onStateUpdate, step) {
   if (room.tutorialTimeoutTimer) clearTimeout(room.tutorialTimeoutTimer);
