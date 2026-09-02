@@ -1112,13 +1112,15 @@ function resolveTutorialRoundStep(room, code, onStateUpdate, step) {
 
   const { loserId, tie, underhandDraws } = resolveRound(game);
   const killerResult = applyKillerResult(game, loserId);
-  room.roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
+  const roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
+  room.roundEndInfo = roundEndInfo;
 
   onStateUpdate(code);
 
   room.roundEndTimer = setTimeout(() => {
     room.roundEndTimer = null;
     room.tutorialAwaitingNext = true;
+    room.roundEndInfo = { ...roundEndInfo };
     onStateUpdate(code);
   }, TUTORIAL_ROUND_END_DELAY_MS);
 }
