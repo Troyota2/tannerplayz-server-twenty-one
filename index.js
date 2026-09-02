@@ -1345,6 +1345,11 @@ function broadcastGameState(code) {
       } : null,
       tutorialAwaitingNext: !!room.tutorialAwaitingNext,
       tutorialComplete: !!room.tutorialComplete,
+      tutorialTimerActive: !!room.tutorialTimerActive,
+      tutorialTimerRemainingSeconds: (room.tutorialTimerActive && room.tutorialTimerStart)
+        ? Math.max(0, (room.tutorialTimerDurationMs - (Date.now() - room.tutorialTimerStart)) / 1000)
+        : 0,
+      tutorialTimerDurationSeconds: room.tutorialTimerDurationMs ? room.tutorialTimerDurationMs / 1000 : 0,
       timerEnabled: room.timerEnabled,
     });
   });

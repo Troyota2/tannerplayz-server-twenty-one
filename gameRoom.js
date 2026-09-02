@@ -1039,6 +1039,7 @@ function startTutorialMatch(code) {
   room.gameState = initializeGameState(p1, p2, matchConfig);
   setInitialBet(room.gameState, 1);
   room.started = true;
+  room.tutorialTimerActive = false;
 
   const script = TUTORIAL_SCRIPTS[room.tutorialType];
   rigRoundForTutorialStep(room, { ...script[0], index: 0 });
@@ -1046,7 +1047,25 @@ function startTutorialMatch(code) {
   return { success: true };
 }
 
-const TUTORIAL_ROUND_END_DELAY_MS = 9500;
+const TUTORIAL_ROUND_END_DELAY_MS = 6000;
+
+function scheduleTutorialTimeout(room, code, onStateUpdate, step) {
+  if (room.tutorialTimeoutTimer) clearTimeout(room.tutorialTimeoutTimer);
+  room.tutorialTimerActive = true;
+  room.tutorialTimerDurationMs = step.rig.simulateTimeout;
+  room.tutorialTimerStart = Date.now();
+
+  room.tutorialTimeoutTimer = setTimeout(() => {
+    room.tutorialTimeoutTimer = null;
+    room.tutorialTimerActive = false;
+    const { humanId } = getTutorialPlayerIds(room);
+    if (room.gameState && room.gameState.players[humanId]) {
+      room.gameState.players[humanId].hasLoserCard = true;
+    }
+    room.tutorialAwaitingNext = true;
+    onStateUpdate(code);
+  }, step.rig.simulateTimeout);
+}
 
 function advanceTutorialStep(code, onStateUpdate, nextIndex) {
   const room = rooms[code];
@@ -1054,6 +1073,9 @@ function advanceTutorialStep(code, onStateUpdate, nextIndex) {
 
   const script = TUTORIAL_SCRIPTS[room.tutorialType];
   const step = script[nextIndex];
+
+  room.tutorialTimerActive = false;
+  if (room.tutorialTimeoutTimer) { clearTimeout(room.tutorialTimeoutTimer); room.tutorialTimeoutTimer = null; }
 
   if (!step) {
     room.tutorialComplete = true;
@@ -1069,6 +1091,10 @@ function advanceTutorialStep(code, onStateUpdate, nextIndex) {
 
   rigRoundForTutorialStep(room, { ...step, index: nextIndex });
   onStateUpdate(code);
+
+  if (step.rig.simulateTimeout) {
+    scheduleTutorialTimeout(room, code, onStateUpdate, { ...step, index: nextIndex });
+  }
 }
 
 function resolveTutorialLossStep(room, code, onStateUpdate, step) {
@@ -1085,14 +1111,7 @@ function resolveTutorialLossStep(room, code, onStateUpdate, step) {
 
   room.roundEndTimer = setTimeout(() => {
     room.roundEndTimer = null;
-    const script = TUTORIAL_SCRIPTS[room.tutorialType];
-    const nextStep = script[step.index + 1];
-    if (!nextStep) {
-      room.tutorialComplete = true;
-      onStateUpdate(code);
-      return;
-    }
-    rigRoundForTutorialStep(room, { ...nextStep, index: step.index + 1 });
+    room.tutorialAwaitingNext = true;
     onStateUpdate(code);
   }, TUTORIAL_ROUND_END_DELAY_MS);
 }
