@@ -713,7 +713,9 @@ io.on('connection', (socket) => {
     const step = room.currentTutorialStep;
     const canAdvance = step.requiresAction === null || room.tutorialAwaitingNext;
     if (!canAdvance) return;
-    advanceTutorialStep(upperCode, broadcastGameState, step.index + 1);
+    advanceTutorialStep(upperCode, broadcastGameState, step.index + 1, (payload) => {
+      io.to(upperCode).emit('match_forfeited', payload);
+    });
   });
 
   socket.on('leave_lobby', (code) => {
@@ -1304,8 +1306,14 @@ function broadcastGameState(code) {
     const playerSocket = io.sockets.sockets.get(player.socketId);
     if (!playerSocket) return;
 
+    const playerView = buildPlayerView(game, player.id, roundJustEnded, moveHighlights);
+    if (room.isTutorial && !roundJustEnded) {
+      const oppId = getOpponentId(game, player.id);
+      playerView.opponentHasLoserCard = game.players[oppId].hasLoserCard;
+    }
+
     playerSocket.emit('game_update', {
-      ...buildPlayerView(game, player.id, roundJustEnded, moveHighlights),
+      ...playerView,
       matchConfig: game.matchConfig,
       targetNumber: game.targetNumber,
       bet: game.bet,

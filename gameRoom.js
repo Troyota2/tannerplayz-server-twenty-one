@@ -1123,17 +1123,30 @@ function resolveTutorialRoundStep(room, code, onStateUpdate, step) {
   }, TUTORIAL_ROUND_END_DELAY_MS);
 }
 
-function resolveTutorialForfeitStep(room, code, onStateUpdate, step) {
-  const { humanId } = getTutorialPlayerIds(room);
+const TUTORIAL_FORFEIT_DELAY_MS = 2200;
+
+function resolveTutorialForfeitStep(room, code, onStateUpdate, emitForfeit, step) {
+  const { humanId, botId } = getTutorialPlayerIds(room);
+  const botPlayer = room.players.find(p => p.id === botId);
   room.tutorialStepIndex = step.index;
   room.currentTutorialStep = step;
   room.tutorialAwaitingNext = false;
-  room.gameState.gameOver = true;
-  room.gameState.winner = humanId;
+
+  if (emitForfeit) {
+    emitForfeit({ forfeitedByPlayerId: botId, forfeitedByName: botPlayer ? botPlayer.name : 'Opponent' });
+  }
   onStateUpdate(code);
+
+  setTimeout(() => {
+    const r = rooms[code];
+    if (!r || !r.gameState) return;
+    r.gameState.gameOver = true;
+    r.gameState.winner = humanId;
+    onStateUpdate(code);
+  }, TUTORIAL_FORFEIT_DELAY_MS);
 }
 
-function advanceTutorialStep(code, onStateUpdate, nextIndex) {
+function advanceTutorialStep(code, onStateUpdate, nextIndex, emitForfeit) {
   const room = rooms[code];
   if (!room || !room.isTutorial || !room.gameState) return;
 
@@ -1158,7 +1171,7 @@ function advanceTutorialStep(code, onStateUpdate, nextIndex) {
   }
 
   if (indexedStep.rig.opponentForfeits) {
-    resolveTutorialForfeitStep(room, code, onStateUpdate, indexedStep);
+    resolveTutorialForfeitStep(room, code, onStateUpdate, emitForfeit, indexedStep);
     return;
   }
 
