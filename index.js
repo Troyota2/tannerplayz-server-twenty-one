@@ -1338,6 +1338,8 @@ function broadcastGameState(code) {
         id: game.winner,
         name: room.players.find(p => p.id === game.winner)?.name || null,
       } : null,
+      tutorialType: room.isTutorial ? room.tutorialType : null,
+      tutorialKillerIntro: !!room.pendingTutorialKillerIntro,
       isTutorial: room.isTutorial || false,
       tutorialStep: room.isTutorial && room.currentTutorialStep ? {
         id: room.currentTutorialStep.id,
@@ -1364,6 +1366,7 @@ function broadcastGameState(code) {
   room.lastTimedOutPlayerId = null;
   room.roundEndInfo = null;
   room.justDealt = false;
+  room.pendingTutorialKillerIntro = false;
 
   if (game.gameOver) {
     if (!room.winnerLogged) {

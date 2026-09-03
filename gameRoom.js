@@ -19,6 +19,8 @@ const {
   TRUMP_DEFINITIONS,
   isBusted,
   forceKillerDeath,
+  createKillerState,
+  BOMB_TOTAL_WIRES,
 } = require('./gameLogic');
 
 const {
@@ -941,6 +943,27 @@ function getTutorialPlayerIds(room) {
   return { humanId, botId };
 }
 
+function applyKillerStateOverride(killerState, killerType, override, humanId, botId) {
+  if (killerType === 'saw' && override.position !== undefined) {
+    killerState.position = override.position;
+  } else if (killerType === 'chair' && override.charges) {
+    if (override.charges.player !== undefined) killerState.charges[humanId] = override.charges.player;
+    if (override.charges.bot !== undefined) killerState.charges[botId] = override.charges.bot;
+  } else if (killerType === 'bomb' && override.bomb) {
+    ['player', 'bot'].forEach(who => {
+      const spec = override.bomb[who];
+      if (!spec) return;
+      const id = who === 'player' ? humanId : botId;
+      const wires = Array(BOMB_TOTAL_WIRES).fill(null);
+      for (let i = 0; i < (spec.cutCount || 0); i++) {
+        wires[i] = i < (spec.badCount || 0) ? 'bad' : 'good';
+      }
+      killerState.wires[id] = wires;
+      if (spec.strikes !== undefined) killerState.strikes[id] = spec.strikes;
+    });
+  }
+}
+
 function rigRoundForTutorialStep(room, step) {
   const game = room.gameState;
   const { humanId, botId } = getTutorialPlayerIds(room);
@@ -1032,6 +1055,16 @@ function rigRoundForTutorialStep(room, step) {
     game.deck.push({ value: step.rig.forcedNextDraw });
   }
 
+  if (step.rig.killerType) {
+    game.matchConfig.killerType = step.rig.killerType;
+    game.killerState = createKillerState(game.matchConfig, game.turnOrder);
+    room.pendingTutorialKillerIntro = true;
+  }
+
+  if (step.rig.killerStateOverride) {
+    applyKillerStateOverride(game.killerState, game.matchConfig.killerType, step.rig.killerStateOverride, humanId, botId);
+  }
+
   room.tutorialStepIndex = step.index;
   room.currentTutorialStep = step;
   room.tutorialAwaitingNext = false;
@@ -1113,6 +1146,12 @@ function resolveTutorialRoundStep(room, code, onStateUpdate, step) {
 
   const { loserId, tie, underhandDraws } = resolveRound(game);
   const killerResult = applyKillerResult(game, loserId);
+
+  if (step.rig.suppressGameOver && game.gameOver) {
+    game.gameOver = false;
+    game.winner = null;
+  }
+
   const roundEndInfo = { loserId, tie, roundNumber: game.roundNumber, killerResult, underhandDraws };
   room.roundEndInfo = roundEndInfo;
 

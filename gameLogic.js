@@ -1175,4 +1175,9 @@ module.exports = {
   calculateBustProbability,
   MIN_CARD_VALUE,
   MAX_CARD_VALUE,
+  createKillerState,
+  SAW_DISTANCE_TO_DEATH,
+  CHAIR_MAX_CHARGES,
+  BOMB_TOTAL_WIRES,
+  BOMB_STRIKES_TO_LOSE,
 };
