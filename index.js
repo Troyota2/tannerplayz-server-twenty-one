@@ -10,6 +10,7 @@ const {
   advanceTutorialStep,
   handleTutorialHit,
   handleTutorialStand,
+  handleTutorialUIAction,
   resetRoomForRematch,
   dealRoundStart,
   handleHit,
@@ -718,6 +719,12 @@ io.on('connection', (socket) => {
     });
   });
 
+  socket.on('tutorial_ui_action', ({ code, action }) => {
+    const upperCode = code.toUpperCase();
+    const result = handleTutorialUIAction(upperCode, socket.id, action, broadcastGameState);
+    if (result.error) { socket.emit('error', result.error); return; }
+  });
+
   socket.on('leave_lobby', (code) => {
     const result = removePlayer(socket.id);
     if (!result) return;
@@ -1347,6 +1354,7 @@ function broadcastGameState(code) {
         allowedActions: room.currentTutorialStep.allowedActions,
         requiresAction: room.currentTutorialStep.requiresAction,
         noManualAdvance: !!room.currentTutorialStep.noManualAdvance,
+        holdFinalReveal: !!room.currentTutorialStep.holdFinalReveal,
         successMessage: room.currentTutorialStep.successMessage || null,
         highlightElements: room.currentTutorialStep.highlightElements || [],
         highlightButton: room.currentTutorialStep.highlightButton || null,

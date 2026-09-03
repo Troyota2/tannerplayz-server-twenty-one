@@ -955,9 +955,15 @@ function applyKillerStateOverride(killerState, killerType, override, humanId, bo
       if (!spec) return;
       const id = who === 'player' ? humanId : botId;
       const wires = Array(BOMB_TOTAL_WIRES).fill(null);
-      for (let i = 0; i < (spec.cutCount || 0); i++) {
-        wires[i] = i < (spec.badCount || 0) ? 'bad' : 'good';
+      const indices = Array.from({ length: BOMB_TOTAL_WIRES }, (_, i) => i);
+      for (let i = indices.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [indices[i], indices[j]] = [indices[j], indices[i]];
       }
+      const cutIndices = indices.slice(0, spec.cutCount || 0);
+      cutIndices.forEach((wireIndex, i) => {
+        wires[wireIndex] = i < (spec.badCount || 0) ? 'bad' : 'good';
+      });
       killerState.wires[id] = wires;
       if (spec.strikes !== undefined) killerState.strikes[id] = spec.strikes;
     });
@@ -1185,9 +1191,9 @@ function resolveTutorialForfeitStep(room, code, onStateUpdate, emitForfeit, step
     forceKillerDeath(r.gameState, botId);
     r.gameState.gameOver = true;
     r.gameState.winner = humanId;
+    r.tutorialAwaitingNext = true;
     onStateUpdate(code);
   }, TUTORIAL_FORFEIT_DELAY_MS);
-}
 
 function advanceTutorialStep(code, onStateUpdate, nextIndex, emitForfeit) {
   const room = rooms[code];
@@ -1278,6 +1284,23 @@ function handleTutorialStand(code, socketId, onStateUpdate) {
   return { success: true };
 }
 
+function handleTutorialUIAction(code, socketId, action, onStateUpdate) {
+  const room = rooms[code];
+  if (!room || !room.gameState || !room.currentTutorialStep) return { error: 'Tutorial not active' };
+  const step = room.currentTutorialStep;
+  if (step.requiresAction !== action) return { error: 'tutorial_action_locked' };
+  if (room.tutorialAwaitingNext) return { error: 'tutorial_action_locked' };
+
+  const player = room.players.find(p => p.socketId === socketId);
+  if (!player) return { error: 'Player not found' };
+
+  room.tutorialAwaitingNext = true;
+  onStateUpdate(code);
+  return { success: true };
+}
+
+module.exports = {
+
 module.exports = {
   createRoom,
   joinRoom,
@@ -1321,4 +1344,5 @@ module.exports = {
   advanceTutorialStep,
   handleTutorialHit,
   handleTutorialStand,
+  handleTutorialUIAction,
 };
