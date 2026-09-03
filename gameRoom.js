@@ -1194,6 +1194,7 @@ function resolveTutorialForfeitStep(room, code, onStateUpdate, emitForfeit, step
     r.tutorialAwaitingNext = true;
     onStateUpdate(code);
   }, TUTORIAL_FORFEIT_DELAY_MS);
+}
 
 function advanceTutorialStep(code, onStateUpdate, nextIndex, emitForfeit) {
   const room = rooms[code];
@@ -1298,8 +1299,6 @@ function handleTutorialUIAction(code, socketId, action, onStateUpdate) {
   onStateUpdate(code);
   return { success: true };
 }
-
-module.exports = {
 
 module.exports = {
   createRoom,
