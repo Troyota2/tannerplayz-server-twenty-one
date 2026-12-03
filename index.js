@@ -75,9 +75,7 @@ process.on('unhandledRejection', (err) => {
 
 // --- USERNAME VALIDATION ---
 
-const BANNED_WORDS = [
-  'fuck','shit','bitch','asshole','nigger','nigga','faggot','cunt','dick','pussy','rape','kys'
-];
+const BANNED_WORDS = require('./bannedWords');
 
 function normalizeName(str) {
   return str
